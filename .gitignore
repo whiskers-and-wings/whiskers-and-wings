@@ -1,0 +1,29 @@
+# Keep local Beads / Dolt state completely out of Git (lesson from still-soundscapes: still-d1t).
+/.beads/
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# Local agent plans, evidence logs, research captures, and cold reviews.
+/.pi/
+
+# Build outputs & generated Xcode project (regenerate via python3 generate_project.py).
+.build/
+.cache/
+.derived/
+.test-build/
+build/
+*.xcodeproj/
+*.xcuserstate
+xcuserdata/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Signing & provisioning artifacts (never commit).
+*.provisionprofile
+*.mobileprovision
+*.p12
+*.cer
