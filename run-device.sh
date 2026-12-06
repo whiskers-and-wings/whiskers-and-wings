@@ -19,16 +19,16 @@ team_id="$2"
 bundle_id="$3"
 
 python3 generate_project.py
-derived="$HOME/Library/Developer/Projects/BubblePop/Build/Device"
+derived="$HOME/Library/Developer/Projects/WhiskersAndWings/Build/Device"
 mkdir -p "$derived"
 
-xcodebuild -project BubblePop.xcodeproj -scheme BubblePop -configuration Release \
+xcodebuild -project WhiskersAndWings.xcodeproj -scheme WhiskersAndWings -configuration Release \
     -destination "id=$device_id" -derivedDataPath "$derived" \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-    "DEVELOPMENT_TEAM=$team_id" "BUBBLEPOP_APP_BUNDLE_IDENTIFIER=$bundle_id" \
+    "DEVELOPMENT_TEAM=$team_id" "WHISKERS_APP_BUNDLE_IDENTIFIER=$bundle_id" \
     build 2>&1 | tee "$derived/build.log"
 
-app_bundle="$derived/Build/Products/Release-iphoneos/BubblePop.app"
+app_bundle="$derived/Build/Products/Release-iphoneos/WhiskersAndWings.app"
 python3 Tests/check_signing.py "$app_bundle"
 xcrun devicectl device install app --device "$device_id" "$app_bundle" --timeout 120
 xcrun devicectl device process launch --device "$device_id" "$bundle_id" --timeout 30

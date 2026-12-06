@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-build_root="$HOME/Library/Developer/Projects/BubblePop"
+build_root="$HOME/Library/Developer/Projects/WhiskersAndWings"
 scratch="$build_root/Build/TestIntermediates.noindex"
 
 export CLANG_MODULE_CACHE_PATH="$build_root/Cache/clang"

@@ -1,6 +1,6 @@
-# Bubble Pop Clone — Agent Operating Rules
+# Whiskers & Wings — Agent Operating Rules
 
-This workspace applies the agent environment and engineering lessons learned from `../still-soundscapes` to a native Apple (Swift / SwiftUI for iOS 17+, iPadOS 17+, macOS 14+) classic Bubble Shooter (Puzzle Bobble / Bust-A-Move style) clone.
+This workspace applies the agent environment and engineering lessons learned from `../still-soundscapes` to **Whiskers & Wings**, a native Apple (Swift / SwiftUI for iOS 17+, iPadOS 17+, macOS 14+) *Wingspan*-inspired animal-sanctuary bubble shooter.
 
 ---
 
@@ -17,30 +17,30 @@ This workspace applies the agent environment and engineering lessons learned fro
 ## 2. Build, Signing & External Output Rules
 
 - **External Mac build root:** All macOS build products, SwiftPM intermediates, and Clang/SwiftPM caches MUST live outside the source workspace under:
-  - Root: `~/Library/Developer/Projects/BubblePop/`
-  - App bundle: `~/Library/Developer/Projects/BubblePop/Build/Products/Release/BubblePop.app`
-  - Intermediates: `~/Library/Developer/Projects/BubblePop/Build/Intermediates.noindex`
-  - Test scratch: `~/Library/Developer/Projects/BubblePop/Build/TestIntermediates.noindex`
-  - Caches: `~/Library/Developer/Projects/BubblePop/Cache/{clang,swiftpm}`
-  - iOS derived data: `~/Library/Developer/Projects/BubblePop/Build/{Simulator,Device}`
+  - Root: `~/Library/Developer/Projects/WhiskersAndWings/`
+  - App bundle: `~/Library/Developer/Projects/WhiskersAndWings/Build/Products/Release/WhiskersAndWings.app`
+  - Intermediates: `~/Library/Developer/Projects/WhiskersAndWings/Build/Intermediates.noindex`
+  - Test scratch: `~/Library/Developer/Projects/WhiskersAndWings/Build/TestIntermediates.noindex`
+  - Caches: `~/Library/Developer/Projects/WhiskersAndWings/Cache/{clang,swiftpm}`
+  - iOS derived data: `~/Library/Developer/Projects/WhiskersAndWings/Build/{Simulator,Device}`
 - **Why external builds matter:** Building `.app` bundles inside managed or Finder-indexed folders causes `com.apple.FinderInfo` extended attributes to reappear on the bundle root and fail `codesign --verify --strict`.
 - **Fail-closed signing:** Strip extended attributes (`xattr -cr`) before signing, sign the bundle, and verify with `Tests/check_signing.py` (which enforces `codesign --verify --strict` and checks for stray FinderInfo/xattrs). Never report a build as successful if signing or verification fails.
-- **No hand-edited `.xcodeproj`:** `BubblePop.xcodeproj` is generated deterministically from `Sources/` via `python3 generate_project.py` and stays gitignored.
-- **Preserve working candidates:** Before overwriting an existing verified `BubblePop.app` candidate during a risky iteration, back up the prior bundle (e.g., with `ditto` under `~/Library/Developer/Projects/BubblePop/Backups/<bead-id>/`) and record SHA-256 hashes.
+- **No hand-edited `.xcodeproj`:** `WhiskersAndWings.xcodeproj` is generated deterministically from `Sources/` via `python3 generate_project.py` and stays gitignored.
+- **Preserve working candidates:** Before overwriting an existing verified `WhiskersAndWings.app` candidate during a risky iteration, back up the prior bundle (e.g., with `ditto` under `~/Library/Developer/Projects/WhiskersAndWings/Backups/<bead-id>/`) and record SHA-256 hashes.
 
 ---
 
 ## 3. Architecture & Quality Constraints
 
-- **Portable deterministic core (`Sources/BubbleCore`):**
-  - Keep hex-grid geometry, aim/ricochet ballistics, snap rules, match-3+ flood fill, ceiling-anchor / floating-bubble drop detection, seeded PRNG, level state, and scoring pure Swift (no AppKit/UIKit/SwiftUI dependencies) so every rule is fast, deterministic, and headless-testable.
+- **Portable deterministic core (`Sources/WhiskersCore`):**
+  - Keep hex-grid geometry, aim/ricochet ballistics, snap rules, match-3+ flood fill, ceiling-anchor / floating-bubble drop detection, seeded PRNG, 30 animal facts, level state, and scoring pure Swift (no AppKit/UIKit/SwiftUI dependencies) so every rule is fast, deterministic, and headless-testable.
   - Seed randomness explicitly (deterministic PRNG such as SplitMix64/Xoshiro256++ or equivalent) so replays, level generation, and bug reproducers are bit-exact for a given seed and input sequence.
-- **Native Apple shell (`Sources/BubblePop`):**
+- **Native Apple shell (`Sources/WhiskersAndWings`):**
   - Shared SwiftUI app targeting macOS 14+ and iOS/iPadOS 17+ (universal iPhone + iPad).
   - Support `--screenshot <file.png>` on macOS so offscreen/automated visual checks can render deterministic UI snapshots without manual clicking.
-  - Keep all interactive controls accessible (proper labels, traits, keyboard controls on Mac, Dynamic Type / large-text resilience, Light and Dark modes).
-- **Real-time audio safety (when sound effects are added):**
-  - If synthesizing procedural pop/launch/bounce audio via `AVAudioEngine` / `AVAudioSourceNode`, keep the render callback strictly real-time safe: preallocated state, lock-free SPSC queues/atomics, no allocations, locks, Objective-C messaging, or logging on the audio thread, plus denormal flushing and clipping headroom.
+  - Keep all interactive controls accessible (VoiceOver actions & announcements, Reduce Motion, Differentiate Without Color, Increase Contrast, 44×44pt hit targets, Full Keyboard Access on Mac, Dynamic Type resilience, Light and Dark modes).
+- **Real-time audio safety (`Sources/WhiskersAudioDSP`):**
+  - Keep the procedural C11 render callback strictly real-time safe: preallocated state, lock-free SPSC queues/atomics, no allocations, locks, Objective-C messaging, or logging on the audio thread, plus denormal flushing and clipping headroom.
 - **Zero hidden dependencies:** Stay offline, private, and dependency-free by default (no accounts, analytics, ads, or network calls).
 
 ---

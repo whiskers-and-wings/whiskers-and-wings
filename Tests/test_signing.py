@@ -15,12 +15,12 @@ import check_signing  # noqa: E402
 
 class SigningCheckerTests(unittest.TestCase):
     def make_mac_bundle(self, root: Path) -> Path:
-        bundle = root / "BubblePop.app"
+        bundle = root / "WhiskersAndWings.app"
         (bundle / "Contents/MacOS").mkdir(parents=True)
-        (bundle / "Contents/MacOS/BubblePop").write_bytes(b"binary")
+        (bundle / "Contents/MacOS/WhiskersAndWings").write_bytes(b"binary")
         info = {
-            "CFBundleIdentifier": "local.bubblepop.app",
-            "CFBundleExecutable": "BubblePop",
+            "CFBundleIdentifier": "local.whiskersandwings.app",
+            "CFBundleExecutable": "WhiskersAndWings",
         }
         (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         return bundle
@@ -53,7 +53,7 @@ class SigningCheckerTests(unittest.TestCase):
             with patch("subprocess.run", side_effect=[ok_xattr, ok_sign]):
                 message = check_signing.check_bundle(bundle, basic=True)
             self.assertIn("PASS:", message)
-            self.assertIn("local.bubblepop.app", message)
+            self.assertIn("local.whiskersandwings.app", message)
 
 
 if __name__ == "__main__":

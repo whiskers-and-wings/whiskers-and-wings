@@ -1,4 +1,0 @@
-module BubbleAudioDSP {
-    header "BubbleAudioDSP.h"
-    export *
-}

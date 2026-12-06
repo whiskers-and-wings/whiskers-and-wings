@@ -3,19 +3,21 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>local.bubblepop.app</string>
+	<string>local.whiskersandwings.app</string>
 	<key>CFBundleDisplayName</key>
-	<string>Bubble Pop</string>
+	<string>Whiskers &amp; Wings</string>
 	<key>CFBundleName</key>
-	<string>BubblePop</string>
+	<string>WhiskersAndWings</string>
 	<key>CFBundleExecutable</key>
-	<string>BubblePop</string>
+	<string>WhiskersAndWings</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.3.0</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>

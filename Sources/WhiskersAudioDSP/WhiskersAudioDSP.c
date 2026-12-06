@@ -1,0 +1,378 @@
+#include "WhiskersAudioDSP.h"
+
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define BUBBLE_RING_CAPACITY 64
+#define BUBBLE_RING_MASK (BUBBLE_RING_CAPACITY - 1)
+#define BUBBLE_MAX_VOICES 24
+#define BUBBLE_TWO_PI 6.28318530717958647692f
+
+typedef struct SFXEvent {
+    int32_t kind;
+    int32_t param_a;
+    int32_t param_b;
+} SFXEvent;
+
+typedef struct Voice {
+    bool active;
+    int32_t kind;
+    float age_sec;
+    float duration_sec;
+    float delay_sec;
+    float phase;
+    float phase2;
+    float start_freq;
+    float end_freq;
+    float gain;
+    float noise_amount;
+    float lp_state;
+    float pan;
+} Voice;
+
+struct BubbleAudioSynth {
+    double sample_rate;
+    float inv_sample_rate;
+    uint32_t rng_state;
+
+    SFXEvent ring[BUBBLE_RING_CAPACITY];
+    _Atomic uint32_t ring_write;
+    _Atomic uint32_t ring_read;
+
+    /* Packed ambient state: bit 0 = enabled, bits 1..3 = world_theme (0..2). */
+    _Atomic uint32_t ambient_packed;
+    float ambient_gain;
+    float ambient_phase[3];
+    float ambient_lfo;
+    int32_t steal_cursor;
+
+    Voice voices[BUBBLE_MAX_VOICES];
+};
+
+static inline float flush_denormal(float x) {
+    return (fabsf(x) < 1e-24f) ? 0.0f : x;
+}
+
+static inline float soft_limit(float x) {
+    /* Linear below 0.65, smooth asymptotic ceiling strictly below 0.92. */
+    float ax = fabsf(x);
+    if (ax <= 0.65f) {
+        return x;
+    }
+    float excess = ax - 0.65f;
+    float shaped = 0.65f + (0.27f * excess) / (0.27f + excess);
+    return (x < 0.0f) ? -shaped : shaped;
+}
+
+static inline float next_noise(BubbleAudioSynth *dsp) {
+    uint32_t x = dsp->rng_state;
+    if (x == 0) x = 0x6D2B79F5u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    dsp->rng_state = x;
+    return ((float)(x >> 8) * (1.0f / 8388608.0f)) - 1.0f;
+}
+
+static Voice *allocate_voice(BubbleAudioSynth *dsp) {
+    int start = dsp->steal_cursor;
+    Voice *oldest = &dsp->voices[start];
+    float oldest_age = oldest->age_sec;
+    int oldest_idx = start;
+
+    for (int offset = 0; offset < BUBBLE_MAX_VOICES; ++offset) {
+        int i = (start + offset) % BUBBLE_MAX_VOICES;
+        if (!dsp->voices[i].active) {
+            return &dsp->voices[i];
+        }
+        if (dsp->voices[i].age_sec > oldest_age) {
+            oldest = &dsp->voices[i];
+            oldest_age = dsp->voices[i].age_sec;
+            oldest_idx = i;
+        }
+    }
+    dsp->steal_cursor = (oldest_idx + 1) % BUBBLE_MAX_VOICES;
+    return oldest;
+}
+
+static void spawn_voice(
+    BubbleAudioSynth *dsp,
+    int32_t kind,
+    float delay_sec,
+    float duration_sec,
+    float start_freq,
+    float end_freq,
+    float gain,
+    float noise_amount,
+    float pan
+) {
+    Voice *v = allocate_voice(dsp);
+    memset(v, 0, sizeof(*v));
+    v->active = true;
+    v->kind = kind;
+    v->delay_sec = delay_sec;
+    v->duration_sec = duration_sec;
+    v->start_freq = start_freq;
+    v->end_freq = end_freq;
+    v->gain = gain;
+    v->noise_amount = noise_amount;
+    v->pan = pan;
+}
+
+static void trigger_event(BubbleAudioSynth *dsp, SFXEvent ev) {
+    static const float pentatonic[8] = {
+        392.00f, 440.00f, 493.88f, 587.33f, 659.25f, 783.99f, 880.00f, 1046.50f
+    };
+
+    switch ((BubbleSFXKind)ev.kind) {
+        case BUBBLE_SFX_LAUNCH:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.080f, 240.0f, 640.0f, 0.24f, 0.22f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_BOUNCE:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.048f, 920.0f, 520.0f, 0.22f, 0.08f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_SNAP:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.055f, 340.0f, 220.0f, 0.20f, 0.05f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_POP: {
+            int32_t count = ev.param_a < 1 ? 1 : (ev.param_a > 6 ? 6 : ev.param_a);
+            int32_t combo = ev.param_b < 1 ? 1 : (ev.param_b > 6 ? 6 : ev.param_b);
+            int base_idx = (combo - 1);
+            if (base_idx > 5) base_idx = 5;
+            int pops = count > 4 ? 4 : count;
+            for (int i = 0; i < pops; ++i) {
+                int idx = base_idx + i;
+                if (idx > 7) idx = 7;
+                float f = pentatonic[idx];
+                float pan = -0.25f + 0.16f * (float)i;
+                spawn_voice(dsp, ev.kind, 0.030f * (float)i, 0.095f, f * 0.72f, f * 1.48f, 0.22f, 0.06f, pan);
+            }
+            /* Warm harmonic chord swell when combos build (combo >= 2). */
+            if (combo >= 2) {
+                float root = pentatonic[base_idx];
+                float swell = 0.09f + 0.02f * (float)(combo > 5 ? 5 : combo);
+                spawn_voice(dsp, ev.kind, 0.015f, 0.24f, root, root * 1.005f, swell, 0.0f, -0.18f);
+                spawn_voice(dsp, ev.kind, 0.025f, 0.26f, root * 1.498f, root * 1.502f, swell * 0.85f, 0.0f, 0.18f);
+            }
+            break;
+        }
+
+        case BUBBLE_SFX_DROP: {
+            int32_t count = ev.param_a < 1 ? 1 : (ev.param_a > 5 ? 5 : ev.param_a);
+            for (int i = 0; i < count; ++i) {
+                float f = pentatonic[(i + 2) & 7] * 1.25f;
+                float pan = ((i & 1) == 0 ? -0.3f : 0.3f);
+                spawn_voice(dsp, ev.kind, 0.050f * (float)i, 0.14f, f, f * 1.04f, 0.17f, 0.0f, pan);
+            }
+            break;
+        }
+
+        case BUBBLE_SFX_BOMB:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.26f, 155.0f, 42.0f, 0.42f, 0.55f, 0.0f);
+            spawn_voice(dsp, ev.kind, 0.01f, 0.18f, 320.0f, 90.0f, 0.22f, 0.30f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_CEILING:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.20f, 118.0f, 64.0f, 0.30f, 0.35f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_SWAP:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.036f, 560.0f, 740.0f, 0.14f, 0.0f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_WIN: {
+            static const float chord[4] = { 523.25f, 659.25f, 783.99f, 1046.50f };
+            for (int i = 0; i < 4; ++i) {
+                spawn_voice(dsp, ev.kind, 0.075f * (float)i, 0.28f, chord[i], chord[i], 0.20f, 0.0f, -0.25f + 0.16f * (float)i);
+            }
+            break;
+        }
+
+        case BUBBLE_SFX_LOSE: {
+            static const float notes[3] = { 392.00f, 329.63f, 246.94f };
+            for (int i = 0; i < 3; ++i) {
+                spawn_voice(dsp, ev.kind, 0.11f * (float)i, 0.24f, notes[i], notes[i] * 0.95f, 0.20f, 0.0f, 0.0f);
+            }
+            break;
+        }
+
+        case BUBBLE_SFX_BUCKET: {
+            /* Glass-clink marimba chime pitched by bucket index (center 250 bucket rings highest). */
+            static const float bucket_freq[5] = { 659.25f, 783.99f, 1046.50f, 783.99f, 659.25f };
+            static const float bucket_pan[5] = { -0.45f, -0.22f, 0.0f, 0.22f, 0.45f };
+            int idx = ev.param_a < 0 ? 0 : (ev.param_a > 4 ? 4 : ev.param_a);
+            float f = bucket_freq[idx];
+            spawn_voice(dsp, ev.kind, 0.0f, 0.15f, f, f * 1.015f, 0.20f, 0.02f, bucket_pan[idx]);
+            spawn_voice(dsp, ev.kind, 0.008f, 0.12f, f * 1.5f, f * 1.51f, 0.10f, 0.0f, bucket_pan[idx]);
+            break;
+        }
+
+        case BUBBLE_SFX_FIREBALL:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.32f, 210.0f, 78.0f, 0.34f, 0.65f, 0.0f);
+            spawn_voice(dsp, ev.kind, 0.02f, 0.26f, 440.0f, 920.0f, 0.18f, 0.40f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_ICE_CRACK:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.075f, 2200.0f, 1380.0f, 0.18f, 0.25f, -0.15f);
+            spawn_voice(dsp, ev.kind, 0.018f, 0.085f, 2850.0f, 1720.0f, 0.15f, 0.18f, 0.15f);
+            break;
+
+        case BUBBLE_SFX_LIGHTNING:
+            spawn_voice(dsp, ev.kind, 0.0f, 0.22f, 1680.0f, 240.0f, 0.26f, 0.50f, -0.2f);
+            spawn_voice(dsp, ev.kind, 0.025f, 0.20f, 1240.0f, 190.0f, 0.22f, 0.45f, 0.2f);
+            break;
+    }
+}
+
+BubbleAudioSynth *bubble_audio_create(double sample_rate, uint32_t seed) {
+    if (!(sample_rate >= 8000.0 && sample_rate <= 384000.0)) {
+        sample_rate = 48000.0;
+    }
+    BubbleAudioSynth *dsp = (BubbleAudioSynth *)calloc(1, sizeof(BubbleAudioSynth));
+    if (!dsp) return NULL;
+    dsp->sample_rate = sample_rate;
+    dsp->inv_sample_rate = (float)(1.0 / sample_rate);
+    dsp->rng_state = seed != 0 ? seed : 0xB0BB1E01u;
+    atomic_init(&dsp->ring_write, 0);
+    atomic_init(&dsp->ring_read, 0);
+    atomic_init(&dsp->ambient_packed, 0);
+    return dsp;
+}
+
+void bubble_audio_destroy(BubbleAudioSynth *dsp) {
+    free(dsp);
+}
+
+bool bubble_audio_enqueue(BubbleAudioSynth *dsp, BubbleSFXKind kind, int32_t param_a, int32_t param_b) {
+    if (!dsp) return false;
+    uint32_t write_idx = atomic_load_explicit(&dsp->ring_write, memory_order_relaxed);
+    uint32_t read_idx = atomic_load_explicit(&dsp->ring_read, memory_order_acquire);
+    if ((write_idx - read_idx) >= BUBBLE_RING_CAPACITY) {
+        return false;
+    }
+    SFXEvent ev;
+    ev.kind = (int32_t)kind;
+    ev.param_a = param_a;
+    ev.param_b = param_b;
+    dsp->ring[write_idx & BUBBLE_RING_MASK] = ev;
+    atomic_store_explicit(&dsp->ring_write, write_idx + 1u, memory_order_release);
+    return true;
+}
+
+void bubble_audio_set_ambient(BubbleAudioSynth *dsp, bool enabled, int32_t world_theme) {
+    if (!dsp) return;
+    uint32_t w = (world_theme < 0) ? 0u : ((world_theme > 2) ? 2u : (uint32_t)world_theme);
+    uint32_t packed = (enabled ? 1u : 0u) | (w << 1u);
+    atomic_store_explicit(&dsp->ambient_packed, packed, memory_order_release);
+}
+
+void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32_t frame_count) {
+    if (!left || !right || frame_count <= 0) return;
+    if (!dsp) {
+        memset(left, 0, (size_t)frame_count * sizeof(float));
+        memset(right, 0, (size_t)frame_count * sizeof(float));
+        return;
+    }
+
+    /* Drain lock-free SPSC queue at block start. */
+    uint32_t read_idx = atomic_load_explicit(&dsp->ring_read, memory_order_relaxed);
+    uint32_t write_idx = atomic_load_explicit(&dsp->ring_write, memory_order_acquire);
+    while (read_idx != write_idx) {
+        SFXEvent ev = dsp->ring[read_idx & BUBBLE_RING_MASK];
+        read_idx += 1u;
+        trigger_event(dsp, ev);
+    }
+    atomic_store_explicit(&dsp->ring_read, read_idx, memory_order_release);
+
+    uint32_t amb_packed = atomic_load_explicit(&dsp->ambient_packed, memory_order_acquire);
+    bool amb_on = (amb_packed & 1u) != 0u;
+    uint32_t world = (amb_packed >> 1u) & 3u;
+    if (world > 2u) world = 0u;
+
+    /* World-tuned gentle triads (Hz): Red Panda Grove, Sunlit Cat Loft, Songbird Canopy. */
+    static const float pad_freqs[3][3] = {
+        { 130.81f, 196.00f, 293.66f }, /* C3, G3, D4 */
+        { 146.83f, 220.00f, 329.63f }, /* D3, A3, E4 */
+        { 110.00f, 164.81f, 246.94f }  /* A2, E3, B3 */
+    };
+
+    const float dt = dsp->inv_sample_rate;
+    const float lp_alpha = 1.0f - expf(-BUBBLE_TWO_PI * 1400.0f * dt);
+    const float amb_target = amb_on ? 0.036f : 0.0f;
+    const float amb_smooth = 1.0f - expf(-dt / 0.12f);
+
+    for (int32_t frame = 0; frame < frame_count; ++frame) {
+        float mix_l = 0.0f;
+        float mix_r = 0.0f;
+
+        /* Optional whisper-soft ambient pad. */
+        dsp->ambient_gain = flush_denormal(dsp->ambient_gain + amb_smooth * (amb_target - dsp->ambient_gain));
+        if (dsp->ambient_gain > 1e-6f) {
+            dsp->ambient_lfo += BUBBLE_TWO_PI * 0.09f * dt;
+            if (dsp->ambient_lfo >= BUBBLE_TWO_PI) dsp->ambient_lfo -= BUBBLE_TWO_PI;
+            float breath = 0.80f + 0.20f * sinf(dsp->ambient_lfo);
+            float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f;
+            for (int k = 0; k < 3; ++k) {
+                dsp->ambient_phase[k] += BUBBLE_TWO_PI * pad_freqs[world][k] * dt;
+                if (dsp->ambient_phase[k] >= BUBBLE_TWO_PI) dsp->ambient_phase[k] -= BUBBLE_TWO_PI;
+            }
+            s0 = sinf(dsp->ambient_phase[0]);
+            s1 = sinf(dsp->ambient_phase[1]);
+            s2 = sinf(dsp->ambient_phase[2]);
+            float g = dsp->ambient_gain * breath * 0.45f;
+            mix_l += (s0 + 0.72f * s1 + 0.42f * s2) * g;
+            mix_r += (s0 + 0.42f * s1 + 0.72f * s2) * g;
+        }
+
+        for (int i = 0; i < BUBBLE_MAX_VOICES; ++i) {
+            Voice *v = &dsp->voices[i];
+            if (!v->active) continue;
+
+            if (v->delay_sec > 0.0f) {
+                v->delay_sec -= dt;
+                continue;
+            }
+
+            float t = v->age_sec / v->duration_sec;
+            if (t >= 1.0f) {
+                v->active = false;
+                continue;
+            }
+
+            float attack = (v->age_sec < 0.004f) ? (v->age_sec / 0.004f) : 1.0f;
+            float release = expf(-4.6f * t) * (1.0f - t);
+            float env = attack * release;
+
+            float freq = v->start_freq + (v->end_freq - v->start_freq) * t;
+            v->phase += BUBBLE_TWO_PI * freq * dt;
+            if (v->phase >= BUBBLE_TWO_PI) v->phase -= BUBBLE_TWO_PI;
+            v->phase2 += BUBBLE_TWO_PI * (freq * 2.0f) * dt;
+            if (v->phase2 >= BUBBLE_TWO_PI) v->phase2 -= BUBBLE_TWO_PI;
+
+            float tone = sinf(v->phase) + 0.22f * sinf(v->phase2) * (1.0f - t);
+            float sample = tone;
+
+            if (v->noise_amount > 0.0f) {
+                float raw_noise = next_noise(dsp);
+                v->lp_state = flush_denormal(v->lp_state + lp_alpha * (raw_noise - v->lp_state));
+                sample = sample * (1.0f - v->noise_amount * 0.5f) + v->lp_state * v->noise_amount;
+            }
+
+            float out = sample * env * v->gain;
+            float pan_l = 0.70710678f * (1.0f - 0.5f * v->pan);
+            float pan_r = 0.70710678f * (1.0f + 0.5f * v->pan);
+            mix_l += out * pan_l;
+            mix_r += out * pan_r;
+
+            v->age_sec += dt;
+        }
+
+        left[frame] = flush_denormal(soft_limit(mix_l));
+        right[frame] = flush_denormal(soft_limit(mix_r));
+    }
+}

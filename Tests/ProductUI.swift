@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import Vision
 
-// Standalone offscreen macOS snapshot + Vision OCR check across Home, Worlds,
-// Gameplay (Light, Dark, Stone/World 2, iPad Landscape), Settings, and Large Text.
+// Standalone offscreen macOS snapshot + Vision OCR check across Home, Field Guide, Worlds,
+// Gameplay (Red Panda Grove, Sunlit Cat Loft, Songbird Canopy iPad, Daily), Settings, and Large Text (.accessibility3).
 @main
 struct ProductUI {
     struct UICase {
@@ -28,7 +28,7 @@ struct ProductUI {
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-        let suiteName = "local.bubblepop.productui.ephemeral"
+        let suiteName = "local.whiskersandwings.productui.ephemeral"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -36,68 +36,90 @@ struct ProductUI {
         let cases: [UICase] = [
             UICase(
                 name: "home-portrait-light",
-                width: 393, height: 780, large: false, dark: false,
+                width: 393, height: 820, large: false, dark: false,
                 setup: { state in state.screen = .home },
-                expectedLabels: ["Bubble Pop", "Play Stage 1", "Worlds", "Endless Arcade", "Settings"]
+                expectedLabels: ["Whiskers & Wings", "Play Stage 1", "Daily Challenge", "Field Guide", "Worlds & Stages", "Endless Arcade", "Settings"]
+            ),
+            UICase(
+                name: "field-guide-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.progress.recordStageWin(stageId: 1, score: 1500, stars: 3)
+                    state.progress.recordStageWin(stageId: 2, score: 1800, stars: 3)
+                    state.selectedWorld = .redPandaGrove
+                    state.screen = .fieldGuide
+                },
+                expectedLabels: ["Field Guide", "Red Panda Grove", "The Built-In Blanket", "Ailurus fulgens"]
             ),
             UICase(
                 name: "worlds-portrait-dark",
-                width: 393, height: 780, large: false, dark: true,
+                width: 393, height: 820, large: false, dark: true,
                 setup: { state in
-                    state.selectedWorld = .coastalGlass
+                    state.selectedWorld = .redPandaGrove
                     state.screen = .worldSelect
                 },
-                expectedLabels: ["Coastal Glass", "Stage 1", "First Ripple"]
+                expectedLabels: ["Red Panda Grove", "Rusty", "Stage 1", "Bamboo Sprouts"]
             ),
             UICase(
-                name: "play-stage1-light",
-                width: 393, height: 780, large: false, dark: false,
+                name: "play-stage1-red-panda-light",
+                width: 393, height: 820, large: false, dark: false,
                 setup: { state in
                     state.startPuzzle(stageId: 1)
                     state.engine.setAimAngle(126.0 * .pi / 180.0)
                 },
-                expectedLabels: ["Stage 1", "First Ripple", "Score", "Swap"]
+                expectedLabels: ["Stage 1", "Bamboo Sprouts", "Score", "Swap", "250"]
             ),
             UICase(
-                name: "play-stage11-stone-dark",
-                width: 393, height: 780, large: false, dark: true,
+                name: "play-stage18-cat-loft-dark",
+                width: 393, height: 820, large: false, dark: true,
                 setup: { state in
-                    state.startPuzzle(stageId: 11)
+                    state.startPuzzle(stageId: 18)
                     state.engine.setAimAngle(54.0 * .pi / 180.0)
                 },
-                expectedLabels: ["Stage 11", "First Iron", "Score", "Swap"]
+                expectedLabels: ["Stage 18", "Feather Toy", "Score", "Swap", "250"]
             ),
             UICase(
-                name: "play-ipad-cosmos-dark",
+                name: "play-stage30-songbird-ipad",
                 width: 1024, height: 768, large: false, dark: true,
                 setup: { state in
-                    state.startPuzzle(stageId: 21)
+                    state.startPuzzle(stageId: 30)
                     state.engine.setAimAngle(118.0 * .pi / 180.0)
                 },
-                expectedLabels: ["Stage 21", "Orbit Ring", "Score", "Swap"]
+                expectedLabels: ["Stage 30", "Grand Aviary", "Score", "Swap", "250"]
             ),
             UICase(
-                name: "settings-light",
-                width: 393, height: 780, large: false, dark: false,
+                name: "play-daily-dark",
+                width: 393, height: 820, large: false, dark: true,
+                setup: { state in
+                    state.startDailyChallenge(dateKey: "2026-12-05")
+                    state.engine.setAimAngle(105.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Daily", "2026-12-05", "Score", "Swap"]
+            ),
+            UICase(
+                name: "settings-accessibility-light",
+                width: 393, height: 860, large: false, dark: false,
                 setup: { state in state.screen = .settings },
-                expectedLabels: ["Settings", "Sound Effects", "Colorblind Symbols", "Unlock All Stages"]
+                expectedLabels: ["Settings & Accessibility", "Sound Effects", "Ambient Sanctuary Pad", "Colorblind Symbols", "Reduce Motion"]
             ),
             UICase(
-                name: "home-large-text",
+                name: "home-large-text-ax3",
                 width: 393, height: 960, large: true, dark: false,
                 setup: { state in state.screen = .home },
-                expectedLabels: ["Bubble Pop", "Play Stage 1", "Endless Arcade"]
+                expectedLabels: ["Whiskers & Wings", "Play Stage 1", "Daily Challenge", "Field Guide"]
             ),
         ]
 
         for item in cases {
+            defaults.removePersistentDomain(forName: suiteName)
             let state = AppState(userDefaults: defaults, initialScreen: .home)
+            state.enableVoiceOverAnnouncements = false
             item.setup(state)
 
             let host = NSHostingView(
                 rootView: ContentView(appState: state)
                     .preferredColorScheme(item.dark ? .dark : .light)
-                    .dynamicTypeSize(item.large ? .accessibility2 : .large)
+                    .dynamicTypeSize(item.large ? .accessibility3 : .large)
             )
             let window = NSWindow(
                 contentRect: NSRect(x: -20000, y: -20000, width: item.width, height: item.height),
@@ -143,7 +165,7 @@ struct ProductUI {
             for expected in item.expectedLabels {
                 if !labels.localizedCaseInsensitiveContains(expected) {
                     throw NSError(
-                        domain: "BubblePop.UI",
+                        domain: "WhiskersAndWings.UI",
                         code: 1,
                         userInfo: [NSLocalizedDescriptionKey: "Missing expected label '\(expected)' in \(item.name). Visible:\n\(labels)"]
                     )

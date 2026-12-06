@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 python3 generate_project.py
-derived="$HOME/Library/Developer/Projects/BubblePop/Build/Simulator"
+derived="$HOME/Library/Developer/Projects/WhiskersAndWings/Build/Simulator"
 mkdir -p "$derived"
 
-xcodebuild -project BubblePop.xcodeproj -scheme BubblePop -configuration Debug \
+xcodebuild -project WhiskersAndWings.xcodeproj -scheme WhiskersAndWings -configuration Debug \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build \
     > "$derived/build.log" 2>&1 || { tail -80 "$derived/build.log"; exit 1; }
@@ -38,5 +38,5 @@ if [ "$boot_state" != 'Booted' ]; then
 fi
 xcrun simctl bootstatus "$device_id" -b
 open -a Simulator --args -CurrentDeviceUDID "$device_id"
-xcrun simctl install "$device_id" "$derived/Build/Products/Debug-iphonesimulator/BubblePop.app"
-xcrun simctl launch "$device_id" local.bubblepop.app
+xcrun simctl install "$device_id" "$derived/Build/Products/Debug-iphonesimulator/WhiskersAndWings.app"
+xcrun simctl launch "$device_id" local.whiskersandwings.app

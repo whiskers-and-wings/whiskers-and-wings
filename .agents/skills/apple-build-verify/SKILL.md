@@ -1,7 +1,7 @@
 ---
 name: apple-build-verify
 description: >-
-  Runbook for building, signing, and verifying BubblePop on macOS and iOS Simulator/Device
+  Runbook for building, signing, and verifying Whiskers & Wings on macOS and iOS Simulator/Device
   using external build directories, fail-closed signing checks, and silent test suites.
   Use when building release bundles, updating build scripts, regenerating the Xcode project,
   or running full offline verification gates.
@@ -11,14 +11,14 @@ description: >-
 
 ## External Build Root
 
-All generated outputs live outside the repository under `~/Library/Developer/Projects/BubblePop/`:
+All generated outputs live outside the repository under `~/Library/Developer/Projects/WhiskersAndWings/`:
 
-- Mac release app: `~/Library/Developer/Projects/BubblePop/Build/Products/Release/BubblePop.app`
-- Mac SwiftPM scratch: `~/Library/Developer/Projects/BubblePop/Build/Intermediates.noindex`
-- Test SwiftPM scratch: `~/Library/Developer/Projects/BubblePop/Build/TestIntermediates.noindex`
-- Compiler/package caches: `~/Library/Developer/Projects/BubblePop/Cache/{clang,swiftpm}`
-- iOS Simulator derived data: `~/Library/Developer/Projects/BubblePop/Build/Simulator`
-- iOS Device derived data: `~/Library/Developer/Projects/BubblePop/Build/Device`
+- Mac release app: `~/Library/Developer/Projects/WhiskersAndWings/Build/Products/Release/WhiskersAndWings.app`
+- Mac SwiftPM scratch: `~/Library/Developer/Projects/WhiskersAndWings/Build/Intermediates.noindex`
+- Test SwiftPM scratch: `~/Library/Developer/Projects/WhiskersAndWings/Build/TestIntermediates.noindex`
+- Compiler/package caches: `~/Library/Developer/Projects/WhiskersAndWings/Cache/{clang,swiftpm}`
+- iOS Simulator derived data: `~/Library/Developer/Projects/WhiskersAndWings/Build/Simulator`
+- iOS Device derived data: `~/Library/Developer/Projects/WhiskersAndWings/Build/Device`
 
 Never allow build scripts to leave `.build/`, `.cache/`, or `build/` inside the repository.
 
@@ -50,14 +50,14 @@ Run these in order before committing or closing a milestone:
 Before replacing a verified candidate bundle during a risky change:
 
 ```bash
-ditto "$HOME/Library/Developer/Projects/BubblePop/Build/Products/Release/BubblePop.app" \
-      "$HOME/Library/Developer/Projects/BubblePop/Backups/<bead-id>/BubblePop.app"
-shasum -a 256 "$HOME/Library/Developer/Projects/BubblePop/Build/Products/Release/BubblePop.app/Contents/MacOS/BubblePop"
+ditto "$HOME/Library/Developer/Projects/WhiskersAndWings/Build/Products/Release/WhiskersAndWings.app" \
+      "$HOME/Library/Developer/Projects/WhiskersAndWings/Backups/<bead-id>/WhiskersAndWings.app"
+shasum -a 256 "$HOME/Library/Developer/Projects/WhiskersAndWings/Build/Products/Release/WhiskersAndWings.app/Contents/MacOS/WhiskersAndWings"
 ```
 
 ## Signing Failures & FinderInfo
 
 If `codesign --verify --strict` or `Tests/check_signing.py` reports `com.apple.FinderInfo` or resource-fork errors:
-- Confirm the bundle path is under `~/Library/Developer/Projects/BubblePop/`, not inside `Documents/` or the workspace.
+- Confirm the bundle path is under `~/Library/Developer/Projects/WhiskersAndWings/`, not inside `Documents/` or the workspace.
 - Verify `xattr -cr "$app"` runs immediately before `codesign`.
 - Never silence or bypass `check_signing.py`.

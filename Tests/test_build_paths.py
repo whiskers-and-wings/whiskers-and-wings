@@ -27,7 +27,7 @@ if name == "swift" and args and args[0] == "build":
     release.mkdir(parents=True, exist_ok=True)
     if not (scratch / "release").exists():
         (scratch / "release").symlink_to("arm64-apple-macosx/release")
-    (release / "BubblePop").write_bytes(b"fixture executable")
+    (release / "WhiskersAndWings").write_bytes(b"fixture executable")
 if name == "codesign":
     sys.exit(int(os.environ.get("SIGN_FAILURE", "0")))
 if name == "python3":
@@ -37,7 +37,7 @@ if name == "python3":
 
 class BuildPathTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory(prefix="bubblepop paths ")
+        self.temporary = tempfile.TemporaryDirectory(prefix="whiskers paths ")
         self.addCleanup(self.temporary.cleanup)
         base = Path(self.temporary.name).resolve()
         self.root = base / "Source Space"
@@ -49,9 +49,9 @@ class BuildPathTests(unittest.TestCase):
         (self.root / "Tests").mkdir()
         shutil.copy(ROOT / "Tests/check_signing.py", self.root / "Tests/check_signing.py")
 
-        self.external = self.home / "Library/Developer/Projects/BubblePop"
-        self.bundle = self.external / "Build/Products/Release/BubblePop.app"
-        self.binary = self.bundle / "Contents/MacOS/BubblePop"
+        self.external = self.home / "Library/Developer/Projects/WhiskersAndWings"
+        self.bundle = self.external / "Build/Products/Release/WhiskersAndWings.app"
+        self.binary = self.bundle / "Contents/MacOS/WhiskersAndWings"
         self.calls = base / "calls.jsonl"
 
         bin_dir = base / "bin"
@@ -61,7 +61,7 @@ class BuildPathTests(unittest.TestCase):
             stub.write_text(f"#!{sys.executable}\n" + STUB_TOOL, encoding="utf-8")
             stub.chmod(0o700)
 
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("BUBBLEPOP_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("WHISKERS_")}
         self.env.update(
             HOME=str(self.home),
             PATH=str(bin_dir) + ":" + os.environ["PATH"],

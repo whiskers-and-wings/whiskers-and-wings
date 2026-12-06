@@ -1,0 +1,576 @@
+import Foundation
+
+/// Pure deterministic Bubble Shooter state machine for Curated Puzzle, Daily Challenge, and Endless Arcade modes.
+public struct GameEngine: Equatable, Sendable {
+    public static let endlessMissesPerRowPush = 5
+    public static let endlessInitialRows = 11
+    public static let endlessSpecialProbability = 0.08
+    public static let comboChargeThreshold = 5
+
+    public let mode: GameMode
+    public private(set) var status: GameStatus
+    public private(set) var grid: HexGrid
+    public private(set) var rng: DeterministicRNG
+    public private(set) var currentBubble: BubbleKind
+    public private(set) var nextBubble: BubbleKind
+    public private(set) var activeProjectile: ActiveProjectile?
+    public private(set) var aimAngleRadians: Double
+    public private(set) var score: Int
+    public private(set) var comboCount: Int
+    public private(set) var comboCharge: Int
+    public private(set) var shotsFired: Int
+    public private(set) var shotsUntilCeilingDrop: Int
+    public private(set) var missesUntilRowPush: Int
+    public private(set) var poppedCount: Int
+    public private(set) var droppedCount: Int
+    public private(set) var endlessRowsPushed: Int
+    public private(set) var lastResolution: ShotResolution?
+    public let stageDefinition: StageDefinition?
+
+    public var fireballReady: Bool {
+        comboCharge >= Self.comboChargeThreshold && currentBubble != .fireball
+    }
+
+    public var worldTheme: WorldTheme {
+        stageDefinition?.world ?? .redPandaGrove
+    }
+
+    public init(stageId: Int, seed: UInt64? = nil) {
+        let stage = StageCatalog.stage(id: stageId) ?? StageCatalog.stages[0]
+        let resolvedSeed = seed ?? (0x57A6_E000_0000_0000 ^ UInt64(stage.id) &* 0x9E37_79B9_7F4A_7C15)
+        self.init(mode: .puzzle(stageId: stage.id), stage: stage, seed: resolvedSeed)
+    }
+
+    public init(dailyDateKey: String) {
+        let stage = DailyChallenge.stage(forDateKey: dailyDateKey)
+        let seed = DailyChallenge.seed(forDateKey: dailyDateKey) ^ 0xDA11_7000_0000_0001
+        self.init(mode: .daily(dateKey: dailyDateKey, seed: seed), stage: stage, seed: seed)
+    }
+
+    private init(mode: GameMode, stage: StageDefinition, seed: UInt64) {
+        self.mode = mode
+        self.stageDefinition = stage
+        self.status = .ready
+        self.grid = HexGrid(parityOffset: stage.initialParity, ceilingDropOffset: 0, cells: stage.layout)
+        self.rng = DeterministicRNG(seed: seed)
+        self.aimAngleRadians = .pi * 0.5
+        self.score = 0
+        self.comboCount = 0
+        self.comboCharge = 0
+        self.shotsFired = 0
+        self.shotsUntilCeilingDrop = stage.shotsPerCeilingDrop
+        self.missesUntilRowPush = 0
+        self.poppedCount = 0
+        self.droppedCount = 0
+        self.endlessRowsPushed = 0
+        self.activeProjectile = nil
+        self.lastResolution = nil
+
+        self.currentBubble = .color(.red)
+        self.nextBubble = .color(.blue)
+        self.currentBubble = drawNextBubble(allowSpecial: false)
+        self.nextBubble = drawNextBubble(allowSpecial: stage.allowSpecials)
+    }
+
+    public init(endlessSeed: UInt64) {
+        self.mode = .endless(seed: endlessSeed)
+        self.stageDefinition = nil
+        self.status = .ready
+        self.grid = HexGrid(parityOffset: 0, ceilingDropOffset: 0)
+        self.rng = DeterministicRNG(seed: endlessSeed)
+        self.aimAngleRadians = .pi * 0.5
+        self.score = 0
+        self.comboCount = 0
+        self.comboCharge = 0
+        self.shotsFired = 0
+        self.shotsUntilCeilingDrop = 0
+        self.missesUntilRowPush = Self.endlessMissesPerRowPush
+        self.poppedCount = 0
+        self.droppedCount = 0
+        self.endlessRowsPushed = 0
+        self.activeProjectile = nil
+        self.lastResolution = nil
+
+        let initialColors: [BubbleColor] = [.red, .blue, .green, .yellow, .purple]
+        for row in 0..<Self.endlessInitialRows {
+            let cols = grid.columnCount(forRow: row)
+            var previousColor: BubbleColor?
+            for col in 0..<cols {
+                let color: BubbleColor
+                if let prev = previousColor, rng.nextInt(upperBound: 100) < 35 {
+                    color = prev
+                } else {
+                    color = initialColors[rng.nextInt(upperBound: initialColors.count)]
+                }
+                grid.set(.color(color), at: HexCoord(row: row, col: col))
+                previousColor = color
+            }
+        }
+
+        self.currentBubble = .color(.red)
+        self.nextBubble = .color(.blue)
+        self.currentBubble = drawNextBubble(allowSpecial: false)
+        self.nextBubble = drawNextBubble(allowSpecial: true)
+    }
+
+    internal mutating func debugSetComboCharge(_ value: Int) {
+        comboCharge = max(0, min(Self.comboChargeThreshold, value))
+    }
+
+    public mutating func setAimAngle(_ radians: Double) {
+        aimAngleRadians = Ballistics.clampAngle(radians: radians)
+    }
+
+    public func aimGuide() -> AimGuide {
+        Ballistics.computeAimGuide(
+            grid: grid,
+            origin: HexGrid.launcherOrigin,
+            angleRadians: aimAngleRadians,
+            maxBounces: 1,
+            piercing: currentBubble == .fireball
+        )
+    }
+
+    @discardableResult
+    public mutating func swapBubbles() -> Bool {
+        guard status == .ready, currentBubble != .fireball else { return false }
+        swap(&currentBubble, &nextBubble)
+        return true
+    }
+
+    /// Consumes a full combo charge ring to load a piercing Fireball into the cannon.
+    @discardableResult
+    public mutating func activateFireball() -> Bool {
+        guard status == .ready, fireballReady else { return false }
+        comboCharge = 0
+        currentBubble = .fireball
+        return true
+    }
+
+    @discardableResult
+    public mutating func fire() -> Bool {
+        guard status == .ready else { return false }
+        let velocity = Ballistics.velocity(forAngleRadians: aimAngleRadians)
+        activeProjectile = ActiveProjectile(
+            position: HexGrid.launcherOrigin,
+            velocity: velocity,
+            kind: currentBubble
+        )
+        status = .firing
+        shotsFired += 1
+        return true
+    }
+
+    /// Advances the active shot by `dt` seconds. Returns a `ShotResolution` on the frame
+    /// the projectile settles (or Fireball finishes), or `nil` while still in flight / idle.
+    @discardableResult
+    public mutating func step(dt: Double) -> ShotResolution? {
+        guard status == .firing, var projectile = activeProjectile else { return nil }
+
+        if projectile.kind == .fireball {
+            let (hitCoords, reachedCeiling) = Ballistics.stepFireball(&projectile, grid: grid, dt: dt)
+            var newlyPierced: [BubblePlacement] = []
+            for coord in hitCoords {
+                if let kind = grid.remove(at: coord) {
+                    let placement = BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
+                    projectile.piercedPlacements.append(placement)
+                    newlyPierced.append(placement)
+                }
+            }
+            projectile.newlyPiercedThisStep = newlyPierced
+            if !reachedCeiling {
+                activeProjectile = projectile
+                return nil
+            }
+            activeProjectile = nil
+            let resolution = settleFireball(projectile: projectile)
+            lastResolution = resolution
+            return resolution
+        }
+
+        let collided = Ballistics.stepProjectile(&projectile, grid: grid, dt: dt)
+        if !collided {
+            activeProjectile = projectile
+            return nil
+        }
+
+        activeProjectile = nil
+        let resolution = settle(projectile: projectile)
+        lastResolution = resolution
+        return resolution
+    }
+
+    private mutating func settleFireball(projectile: ActiveProjectile) -> ShotResolution {
+        var poppedPlacements = projectile.piercedPlacements
+        var lightningRows = Set<Int>()
+
+        // Any Lightning bubbles pierced by or adjacent to Fireball also discharge their rows.
+        var lightningQueue: [HexCoord] = poppedPlacements.filter { $0.kind == .lightning }.map(\.coord)
+        var visitedLightning = Set(lightningQueue)
+        let initialPiercedCoords = Set(poppedPlacements.map(\.coord))
+        for adj in grid.adjacentLightningCoords(around: initialPiercedCoords) {
+            if visitedLightning.insert(adj).inserted {
+                lightningQueue.append(adj)
+            }
+        }
+        while !lightningQueue.isEmpty {
+            let coord = lightningQueue.removeFirst()
+            lightningRows.insert(coord.row)
+            var clearedThisRow = Set<HexCoord>()
+            for rowCoord in grid.lightningRowCoords(for: coord).sorted() {
+                if let kind = grid.remove(at: rowCoord) {
+                    poppedPlacements.append(BubblePlacement(coord: rowCoord, kind: kind, position: grid.center(for: rowCoord)))
+                    clearedThisRow.insert(rowCoord)
+                }
+            }
+            for adj in grid.adjacentLightningCoords(around: clearedThisRow) {
+                if visitedLightning.insert(adj).inserted {
+                    lightningQueue.append(adj)
+                }
+            }
+        }
+
+        let poppedCoordSet = Set(poppedPlacements.map(\.coord))
+        let crackedCoords = grid.crackAdjacentIce(around: poppedCoordSet)
+        let crackedPlacements = crackedCoords.compactMap { coord -> BubblePlacement? in
+            guard let kind = grid.bubble(at: coord) else { return nil }
+            return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
+        }
+
+        return finalizeResolution(
+            snapCoord: HexCoord(row: 0, col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter)))),
+            snapKind: .fireball,
+            snapPosition: projectile.position,
+            bombDetonated: false,
+            fireballPierced: true,
+            poppedPlacements: poppedPlacements,
+            crackedPlacements: crackedPlacements,
+            lightningRows: lightningRows.sorted(),
+            countTowardCharge: false
+        )
+    }
+
+    private mutating func settle(projectile: ActiveProjectile) -> ShotResolution {
+        let snapCoord = grid.nearestEmptyCoord(to: projectile.position)
+            ?? HexCoord(row: 0, col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter))))
+        let snapPosition = grid.center(for: snapCoord)
+        grid.set(projectile.kind, at: snapCoord)
+
+        var poppedPlacements: [BubblePlacement] = []
+        var poppedCoords = Set<HexCoord>()
+        var bombDetonated = false
+        var lightningRows = Set<Int>()
+
+        if projectile.kind == .bomb {
+            bombDetonated = true
+            let blasted = grid.bombBlastCoords(around: snapCoord).sorted()
+            for coord in blasted {
+                if let kind = grid.remove(at: coord) {
+                    poppedPlacements.append(BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord)))
+                    poppedCoords.insert(coord)
+                }
+            }
+        } else {
+            let matched = grid.matchingCluster(from: snapCoord).sorted()
+            if !matched.isEmpty {
+                for coord in matched {
+                    if let kind = grid.remove(at: coord) {
+                        poppedPlacements.append(BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord)))
+                        poppedCoords.insert(coord)
+                    }
+                }
+            }
+        }
+
+        // Trigger Lightning bubbles directly touched by the shot OR adjacent to any popped bubble!
+        var lightningQueue: [HexCoord] = []
+        var visitedLightning = Set<HexCoord>()
+        let triggerSeeds: Set<HexCoord> = poppedCoords.isEmpty ? [snapCoord] : poppedCoords.union([snapCoord])
+        for coord in grid.adjacentLightningCoords(around: triggerSeeds) {
+            if visitedLightning.insert(coord).inserted {
+                lightningQueue.append(coord)
+            }
+        }
+        // Also check if a Bomb blasted a Lightning bubble directly
+        for p in poppedPlacements where p.kind == .lightning {
+            if visitedLightning.insert(p.coord).inserted {
+                lightningQueue.append(p.coord)
+            }
+        }
+
+        while !lightningQueue.isEmpty {
+            let lCoord = lightningQueue.removeFirst()
+            lightningRows.insert(lCoord.row)
+            var clearedThisRow = Set<HexCoord>()
+            for rowCoord in grid.lightningRowCoords(for: lCoord).sorted() {
+                if let kind = grid.remove(at: rowCoord) {
+                    poppedPlacements.append(BubblePlacement(coord: rowCoord, kind: kind, position: grid.center(for: rowCoord)))
+                    poppedCoords.insert(rowCoord)
+                    clearedThisRow.insert(rowCoord)
+                }
+            }
+            for adj in grid.adjacentLightningCoords(around: clearedThisRow) {
+                if visitedLightning.insert(adj).inserted {
+                    lightningQueue.append(adj)
+                }
+            }
+        }
+
+        // Crack adjacent Ice bubbles when anything popped
+        var crackedPlacements: [BubblePlacement] = []
+        if !poppedCoords.isEmpty {
+            let crackedCoords = grid.crackAdjacentIce(around: poppedCoords)
+            crackedPlacements = crackedCoords.compactMap { coord in
+                guard let kind = grid.bubble(at: coord) else { return nil }
+                return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
+            }
+        }
+
+        return finalizeResolution(
+            snapCoord: snapCoord,
+            snapKind: projectile.kind,
+            snapPosition: snapPosition,
+            bombDetonated: bombDetonated,
+            fireballPierced: false,
+            poppedPlacements: poppedPlacements,
+            crackedPlacements: crackedPlacements,
+            lightningRows: lightningRows.sorted(),
+            countTowardCharge: true
+        )
+    }
+
+    private mutating func finalizeResolution(
+        snapCoord: HexCoord,
+        snapKind: BubbleKind,
+        snapPosition: Point2D,
+        bombDetonated: Bool,
+        fireballPierced: Bool,
+        poppedPlacements: [BubblePlacement],
+        crackedPlacements: [BubblePlacement],
+        lightningRows: [Int],
+        countTowardCharge: Bool
+    ) -> ShotResolution {
+        var droppedPlacements: [BubblePlacement] = []
+        var bucketHits: [Int] = []
+        var bucketBonus = 0
+
+        if !poppedPlacements.isEmpty {
+            let floating = grid.floatingCoords().sorted()
+            for coord in floating {
+                if let kind = grid.remove(at: coord) {
+                    let pos = grid.center(for: coord)
+                    droppedPlacements.append(BubblePlacement(coord: coord, kind: kind, position: pos))
+                    let bIndex = HexGrid.bucketIndex(forX: pos.x)
+                    bucketHits.append(bIndex)
+                    bucketBonus += HexGrid.bucketValues[bIndex]
+                }
+            }
+        }
+
+        let didPop = !poppedPlacements.isEmpty
+        if didPop {
+            comboCount += 1
+            if countTowardCharge {
+                comboCharge = min(Self.comboChargeThreshold, comboCharge + 1)
+            }
+        } else {
+            comboCount = 0
+            if countTowardCharge {
+                comboCharge = 0
+            }
+        }
+
+        let multiplier = Self.comboMultiplier(forCombo: max(1, comboCount))
+        let basePopScore = Int((Double(poppedPlacements.count * 10) * multiplier).rounded())
+        let dropBonus = Self.dropBonus(forDroppedCount: droppedPlacements.count)
+        let scoreAwarded = basePopScore + dropBonus + bucketBonus
+
+        score += scoreAwarded
+        poppedCount += poppedPlacements.count
+        droppedCount += droppedPlacements.count
+
+        // Record pre-ceiling-drop visual Y for each zapped lightning row so beam aligns with pops.
+        let preDropCeilingOffset = grid.ceilingDropOffset
+        let lightningVisualYs = lightningRows.map {
+            Double($0 + preDropCeilingOffset) * HexGrid.rowHeight + HexGrid.bubbleRadius
+        }
+
+        // Cycle any remaining Chameleon bubbles after every settled shot.
+        grid.cycleChameleons()
+
+        var ceilingDropped = false
+        var endlessRowPushed = false
+
+        if grid.cells.isEmpty {
+            switch mode {
+            case .puzzle, .daily:
+                if let stage = stageDefinition {
+                    let savedShots = max(0, stage.parShots - shotsFired)
+                    score += 500 + savedShots * 50
+                }
+                status = .won
+            case .endless:
+                score += 1000
+                for _ in 0..<3 {
+                    grid.pushTopRow(generateEndlessRow())
+                    endlessRowsPushed += 1
+                }
+                endlessRowPushed = true
+                missesUntilRowPush = Self.endlessMissesPerRowPush
+                status = .ready
+            }
+        } else {
+            switch mode {
+            case .puzzle, .daily:
+                shotsUntilCeilingDrop -= 1
+                if shotsUntilCeilingDrop <= 0 {
+                    grid.ceilingDropOffset += 1
+                    ceilingDropped = true
+                    shotsUntilCeilingDrop = stageDefinition?.shotsPerCeilingDrop ?? 8
+                }
+            case .endless:
+                if !didPop {
+                    missesUntilRowPush -= 1
+                    if missesUntilRowPush <= 0 {
+                        grid.pushTopRow(generateEndlessRow())
+                        endlessRowsPushed += 1
+                        endlessRowPushed = true
+                        missesUntilRowPush = Self.endlessMissesPerRowPush
+                    }
+                } else {
+                    missesUntilRowPush = Self.endlessMissesPerRowPush
+                }
+            }
+
+            if grid.hasReachedDangerLine() {
+                status = .lost
+            } else {
+                status = .ready
+            }
+        }
+
+        if status == .ready {
+            advanceQueue()
+        }
+
+        return ShotResolution(
+            snappedCoord: snapCoord,
+            snappedKind: snapKind,
+            snappedPosition: snapPosition,
+            bombDetonated: bombDetonated,
+            fireballPierced: fireballPierced,
+            popped: poppedPlacements,
+            dropped: droppedPlacements,
+            crackedIce: crackedPlacements,
+            lightningRows: lightningRows,
+            lightningVisualYs: lightningVisualYs,
+            bucketHits: bucketHits,
+            scoreAwarded: scoreAwarded,
+            dropBonus: dropBonus,
+            bucketBonus: bucketBonus,
+            comboCount: comboCount,
+            ceilingDropped: ceilingDropped,
+            endlessRowPushed: endlessRowPushed,
+            statusAfterShot: status
+        )
+    }
+
+    private mutating func advanceQueue() {
+        let remaining = grid.remainingColors()
+        currentBubble = nextBubble
+        if case let .color(color) = currentBubble, !remaining.isEmpty, !remaining.contains(color) {
+            currentBubble = .color(remaining[rng.nextInt(upperBound: remaining.count)])
+        }
+
+        let specialsAllowed: Bool
+        switch mode {
+        case .puzzle, .daily:
+            specialsAllowed = stageDefinition?.allowSpecials ?? false
+        case .endless:
+            specialsAllowed = true
+        }
+        nextBubble = drawNextBubble(allowSpecial: specialsAllowed)
+    }
+
+    private mutating func drawNextBubble(allowSpecial: Bool) -> BubbleKind {
+        let prob: Double
+        switch mode {
+        case .puzzle, .daily:
+            prob = allowSpecial ? (stageDefinition?.specialProbability ?? 0.0) : 0.0
+        case .endless:
+            prob = allowSpecial ? Self.endlessSpecialProbability : 0.0
+        }
+
+        if prob > 0 {
+            let roll = Double(rng.nextInt(upperBound: 10_000)) / 10_000.0
+            if roll < prob {
+                return rng.nextInt(upperBound: 2) == 0 ? .rainbow : .bomb
+            }
+        }
+
+        let candidates = activeColorPool()
+        let color = candidates[rng.nextInt(upperBound: candidates.count)]
+        return .color(color)
+    }
+
+    private func activeColorPool() -> [BubbleColor] {
+        let remaining = grid.remainingColors()
+        if !remaining.isEmpty {
+            return remaining
+        }
+        if let palette = stageDefinition?.palette, !palette.isEmpty {
+            return palette
+        }
+        return BubbleColor.allCases
+    }
+
+    private mutating func generateEndlessRow() -> [BubbleKind] {
+        let activePalette: [BubbleColor] = endlessRowsPushed >= 4
+            ? BubbleColor.allCases
+            : [.red, .blue, .green, .yellow, .purple]
+        let nextParity = grid.parityOffset ^ 1
+        let colCount = (nextParity == 1) ? HexGrid.oddRowColumns : HexGrid.evenRowColumns
+        var row: [BubbleKind] = []
+        row.reserveCapacity(colCount)
+        var previous: BubbleColor?
+
+        for _ in 0..<colCount {
+            let color: BubbleColor
+            if let prev = previous, rng.nextInt(upperBound: 100) < 32 {
+                color = prev
+            } else {
+                color = activePalette[rng.nextInt(upperBound: activePalette.count)]
+            }
+            row.append(.color(color))
+            previous = color
+        }
+        return row
+    }
+
+    /// Projected star rating for the live HUD efficiency gauge (and final star count on win).
+    public func projectedStarsForPuzzle() -> Int {
+        guard let stage = stageDefinition else { return 0 }
+        if shotsFired <= stage.parShots {
+            return 3
+        } else if shotsFired <= stage.parShots + 5 {
+            return 2
+        }
+        return 1
+    }
+
+    public func starsForCurrentPuzzle() -> Int {
+        guard status == .won else { return 0 }
+        return projectedStarsForPuzzle()
+    }
+
+    public static func dropBonus(forDroppedCount count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let shift = min(count - 1, 10)
+        return 20 * (1 << shift)
+    }
+
+    public static func comboMultiplier(forCombo combo: Int) -> Double {
+        let clamped = max(1, combo)
+        return 1.0 + Double(min(clamped - 1, 5)) * 0.5
+    }
+}

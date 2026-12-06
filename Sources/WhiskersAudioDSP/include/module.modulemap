@@ -1,0 +1,4 @@
+module WhiskersAudioDSP {
+    header "WhiskersAudioDSP.h"
+    export *
+}

@@ -2,10 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-bundle_id="${BUBBLEPOP_BUNDLE_ID:-local.bubblepop.app}"
-build_root="$HOME/Library/Developer/Projects/BubblePop"
+bundle_id="${WHISKERS_BUNDLE_ID:-local.whiskersandwings.app}"
+build_root="$HOME/Library/Developer/Projects/WhiskersAndWings"
 scratch="$build_root/Build/Intermediates.noindex"
-app="$build_root/Build/Products/Release/BubblePop.app"
+app="$build_root/Build/Products/Release/WhiskersAndWings.app"
 
 export CLANG_MODULE_CACHE_PATH="$build_root/Cache/clang"
 export SWIFT_MODULECACHE_PATH="$CLANG_MODULE_CACHE_PATH"
@@ -18,19 +18,22 @@ swift build -c release \
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$scratch/release/BubblePop" "$app/Contents/MacOS/BubblePop"
+cp "$scratch/release/WhiskersAndWings" "$app/Contents/MacOS/WhiskersAndWings"
 cp macOS-Info.plist "$app/Contents/Info.plist"
-if [ "$bundle_id" != "local.bubblepop.app" ]; then
+if [ "$bundle_id" != "local.whiskersandwings.app" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
 fi
 cp PrivacyInfo.xcprivacy "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 if [ -f Resources/AppIcon.icns ]; then
     cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 fi
+if [ -d Resources/Art ]; then
+    cp -R Resources/Art "$app/Contents/Resources/Art"
+fi
 
 xattr -cr "$app"
-if [ -n "${BUBBLEPOP_SIGNING_IDENTITY:-}" ]; then
-    codesign --force --sign "$BUBBLEPOP_SIGNING_IDENTITY" "$app"
+if [ -n "${WHISKERS_SIGNING_IDENTITY:-}" ]; then
+    codesign --force --sign "$WHISKERS_SIGNING_IDENTITY" "$app"
     python3 Tests/check_signing.py "$app"
 else
     codesign --force --sign - "$app"

@@ -2,26 +2,26 @@
 import PackageDescription
 
 let package = Package(
-    name: "BubblePop",
+    name: "WhiskersAndWings",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
-        .library(name: "BubbleCore", targets: ["BubbleCore"]),
-        .executable(name: "BubblePop", targets: ["BubblePop"]),
+        .library(name: "WhiskersCore", targets: ["WhiskersCore"]),
+        .executable(name: "WhiskersAndWings", targets: ["WhiskersAndWings"]),
     ],
     targets: [
         .target(
-            name: "BubbleAudioDSP",
+            name: "WhiskersAudioDSP",
             publicHeadersPath: "include"
         ),
-        .target(name: "BubbleCore"),
+        .target(name: "WhiskersCore"),
         .executableTarget(
-            name: "BubblePop",
-            dependencies: ["BubbleCore", "BubbleAudioDSP"],
+            name: "WhiskersAndWings",
+            dependencies: ["WhiskersCore", "WhiskersAudioDSP"],
             linkerSettings: [.linkedFramework("AVFoundation")]
         ),
         .testTarget(
-            name: "BubbleCoreTests",
-            dependencies: ["BubbleCore", "BubbleAudioDSP"]
+            name: "WhiskersCoreTests",
+            dependencies: ["WhiskersCore", "WhiskersAudioDSP"]
         ),
     ],
     cLanguageStandard: .c11

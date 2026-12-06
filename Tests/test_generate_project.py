@@ -13,7 +13,7 @@ import generate_project  # noqa: E402
 
 class GenerateProjectTests(unittest.TestCase):
     def test_generates_deterministic_pbxproj_with_all_sources(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="bubblepop-xcodeproj-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="whiskers-xcodeproj-") as tmp:
             temp_root = Path(tmp)
             shutil.copytree(ROOT / "Sources", temp_root / "Sources")
             shutil.copy(ROOT / "PrivacyInfo.xcprivacy", temp_root / "PrivacyInfo.xcprivacy")
@@ -23,13 +23,13 @@ class GenerateProjectTests(unittest.TestCase):
             second = generate_project.generate_project(temp_root).read_text(encoding="utf-8")
 
             self.assertEqual(first, second, "generate_project.py output must be deterministic")
-            self.assertIn("Sources/BubbleCore/DeterministicRNG.swift", first)
-            self.assertIn("Sources/BubblePop/BubblePopApp.swift", first)
-            self.assertIn("Sources/BubblePop/ContentView.swift", first)
+            self.assertIn("Sources/WhiskersCore/DeterministicRNG.swift", first)
+            self.assertIn("Sources/WhiskersAndWings/WhiskersAndWingsApp.swift", first)
+            self.assertIn("Sources/WhiskersAndWings/ContentView.swift", first)
             self.assertIn("PrivacyInfo.xcprivacy", first)
             self.assertIn('IPHONEOS_DEPLOYMENT_TARGET = "17.0"', first)
-            self.assertIn('BUBBLEPOP_APP_BUNDLE_IDENTIFIER = "local.bubblepop.app"', first)
-            self.assertIn('SWIFT_INCLUDE_PATHS = "\\"$(SRCROOT)/Sources/BubbleAudioDSP/include\\""', first)
+            self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "local.whiskersandwings.app"', first)
+            self.assertIn('SWIFT_INCLUDE_PATHS = "\\"$(SRCROOT)/Sources/WhiskersAudioDSP/include\\""', first)
 
 
 if __name__ == "__main__":

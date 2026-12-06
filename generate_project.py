@@ -1,5 +1,5 @@
-"""Dependency-free declarative Xcode project generator for BubblePop. Run with Python 3.
-Source of truth: this script plus Sources/. Never hand-edit BubblePop.xcodeproj/project.pbxproj.
+"""Dependency-free declarative Xcode project generator for Whiskers & Wings. Run with Python 3.
+Source of truth: this script plus Sources/. Never hand-edit WhiskersAndWings.xcodeproj/project.pbxproj.
 """
 from pathlib import Path
 import argparse
@@ -70,10 +70,24 @@ def generate_project(root: Path) -> Path:
             obj("build:Assets.xcassets", f"isa = PBXBuildFile; fileRef = {assets_ref};")
         )
 
+    art_dir = root / "Resources" / "Art"
+    if art_dir.is_dir():
+        for art_path in sorted(art_dir.glob("*.png")):
+            rel = str(art_path.relative_to(root))
+            art_ref = obj(
+                rel,
+                "isa = PBXFileReference; lastKnownFileType = image.png; "
+                f"path = {q(rel)}; sourceTree = SOURCE_ROOT;",
+            )
+            files.append(art_ref)
+            resource_builds.append(
+                obj("build:" + rel, f"isa = PBXBuildFile; fileRef = {art_ref};")
+            )
+
     product = obj(
         "product",
         "isa = PBXFileReference; explicitFileType = wrapper.application; "
-        "path = BubblePop.app; sourceTree = BUILT_PRODUCTS_DIR;",
+        "path = WhiskersAndWings.app; sourceTree = BUILT_PRODUCTS_DIR;",
     )
     products = obj(
         "products",
@@ -104,22 +118,22 @@ def generate_project(root: Path) -> Path:
     project_configs: list[str] = []
     for conf in ("Debug", "Release"):
         settings = {
-            "PRODUCT_NAME": "BubblePop",
-            "PRODUCT_BUNDLE_IDENTIFIER": "$(BUBBLEPOP_APP_BUNDLE_IDENTIFIER)",
+            "PRODUCT_NAME": "WhiskersAndWings",
+            "PRODUCT_BUNDLE_IDENTIFIER": "$(WHISKERS_APP_BUNDLE_IDENTIFIER)",
             "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
             "SDKROOT": "iphoneos",
             "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
             "TARGETED_DEVICE_FAMILY": "1,2",
             "SWIFT_VERSION": "5.0",
             "GCC_C_LANGUAGE_STANDARD": "c11",
-            "SWIFT_INCLUDE_PATHS": '"$(SRCROOT)/Sources/BubbleAudioDSP/include"',
-            "HEADER_SEARCH_PATHS": '"$(SRCROOT)/Sources/BubbleAudioDSP/include"',
+            "SWIFT_INCLUDE_PATHS": '"$(SRCROOT)/Sources/WhiskersAudioDSP/include"',
+            "HEADER_SEARCH_PATHS": '"$(SRCROOT)/Sources/WhiskersAudioDSP/include"',
             "INFOPLIST_FILE": "iOS-Info.plist",
             "CODE_SIGN_STYLE": "Automatic",
             "SWIFT_OPTIMIZATION_LEVEL": "-O" if conf == "Release" else "-Onone",
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
             "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym" if conf == "Release" else "dwarf",
-            "MARKETING_VERSION": "0.1.0",
+            "MARKETING_VERSION": "0.3.0",
             "CURRENT_PROJECT_VERSION": "1",
         }
         if assets_path.is_dir():
@@ -135,7 +149,7 @@ def generate_project(root: Path) -> Path:
             obj(
                 "project:" + conf,
                 "isa = XCBuildConfiguration; buildSettings = { "
-                'CLANG_ENABLE_MODULES = YES; BUBBLEPOP_APP_BUNDLE_IDENTIFIER = "local.bubblepop.app"; '
+                'CLANG_ENABLE_MODULES = YES; WHISKERS_APP_BUNDLE_IDENTIFIER = "local.whiskersandwings.app"; '
                 f"}}; name = {conf};",
             )
         )
@@ -155,7 +169,7 @@ def generate_project(root: Path) -> Path:
         "target",
         f"isa = PBXNativeTarget; buildConfigurationList = {target_config_list}; "
         f"buildPhases = {arr([sources_phase, frameworks_phase, resources_phase])}; "
-        f"buildRules = (); dependencies = (); name = BubblePop; productName = BubblePop; "
+        f"buildRules = (); dependencies = (); name = WhiskersAndWings; productName = WhiskersAndWings; "
         f'productReference = {product}; productType = "com.apple.product-type.application";',
     )
 
@@ -169,7 +183,7 @@ def generate_project(root: Path) -> Path:
         f'projectDirPath = ""; projectRoot = ""; targets = {arr([target])};'
     )
 
-    project_dir = root / "BubblePop.xcodeproj"
+    project_dir = root / "WhiskersAndWings.xcodeproj"
     project_dir.mkdir(exist_ok=True)
     pbxproj = project_dir / "project.pbxproj"
     body = "\n".join(f"{key} = {{ {val} }};" for key, val in objects.items())
