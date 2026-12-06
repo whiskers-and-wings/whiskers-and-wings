@@ -1,17 +1,18 @@
 import Foundation
 
-/// Classic 8-column alternating hex grid (`8` bubbles on unshifted rows, `7` on shifted rows).
+/// Wide 11-column alternating hex grid (`11` bubbles on unshifted rows, `10` on shifted rows)
+/// with 12 playable rows down before the danger line.
 public struct HexGrid: Equatable, Sendable {
-    public static let evenRowColumns = 8
-    public static let oddRowColumns = 7
+    public static let evenRowColumns = 11
+    public static let oddRowColumns = 10
     public static let bubbleRadius: Double = 1.0
     public static let bubbleDiameter: Double = 2.0
     public static let rowHeight: Double = 3.0.squareRoot() * bubbleRadius
     public static let boardWidth: Double = Double(evenRowColumns) * bubbleDiameter
-    public static let dangerRow: Int = 11
+    public static let dangerRow: Int = 12
     public static let dangerLineY: Double = Double(dangerRow) * rowHeight
-    public static let launcherOrigin = Point2D(x: boardWidth * 0.5, y: dangerLineY + 2.5)
-    public static let boardHeight: Double = dangerLineY + 4.3
+    public static let launcherOrigin = Point2D(x: boardWidth * 0.5, y: dangerLineY + 2.6)
+    public static let boardHeight: Double = dangerLineY + 4.5
 
     /// Row `r` is short (7 cols, shifted +radius) iff `(r + parityOffset) % 2 == 1`.
     public var parityOffset: Int

@@ -51,9 +51,9 @@ struct BubbleCanvasView: View {
 
     private func swapOverlay(layout: BoardLayout) -> some View {
         let nextCenter = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x + 4.4, y: HexGrid.launcherOrigin.y - 0.15)
+            Point2D(x: HexGrid.launcherOrigin.x + 6.0, y: HexGrid.launcherOrigin.y - 0.15)
         )
-        let bubbleSize = max(36, layout.scale * 2.1)
+        let bubbleSize = max(32, layout.scale * 2.15)
 
         return Button {
             appState.swapBubbles()

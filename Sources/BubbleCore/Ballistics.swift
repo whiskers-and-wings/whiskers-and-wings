@@ -6,7 +6,7 @@ public enum Ballistics {
     public static let maxAngleDegrees: Double = 170.0
     public static let minAngleRadians: Double = minAngleDegrees * .pi / 180.0
     public static let maxAngleRadians: Double = maxAngleDegrees * .pi / 180.0
-    public static let launchSpeed: Double = 36.0
+    public static let launchSpeed: Double = 42.0
 
     /// Slightly narrower than visual diameter so tight corridor bank shots thread cleanly.
     public static let collisionDiameter: Double = HexGrid.bubbleDiameter * 0.88
@@ -56,7 +56,7 @@ public enum Ballistics {
         let centers = grid.cells.keys.map { grid.center(for: $0) }
 
         let stepDist = 0.08
-        let maxSteps = 700
+        let maxSteps = 950
 
         for _ in 0..<maxSteps {
             var nextX = pos.x + dirX * stepDist

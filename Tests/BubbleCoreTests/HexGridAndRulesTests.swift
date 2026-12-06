@@ -4,23 +4,27 @@ import XCTest
 final class HexGridAndRulesTests: XCTestCase {
     func testAlternatingColumnCountsAndParityFlipOnTopRowPush() {
         var grid = HexGrid(parityOffset: 0)
-        XCTAssertEqual(grid.columnCount(forRow: 0), 8)
-        XCTAssertEqual(grid.columnCount(forRow: 1), 7)
-        XCTAssertEqual(grid.columnCount(forRow: 2), 8)
+        XCTAssertEqual(HexGrid.evenRowColumns, 11)
+        XCTAssertEqual(HexGrid.oddRowColumns, 10)
+        XCTAssertEqual(HexGrid.dangerRow, 12)
+        XCTAssertEqual(HexGrid.boardWidth, 22.0, accuracy: 1e-9)
+        XCTAssertEqual(grid.columnCount(forRow: 0), 11)
+        XCTAssertEqual(grid.columnCount(forRow: 1), 10)
+        XCTAssertEqual(grid.columnCount(forRow: 2), 11)
 
-        let originalCoord = HexCoord(row: 0, col: 3)
+        let originalCoord = HexCoord(row: 0, col: 5)
         grid.set(.color(.red), at: originalCoord)
         let originalX = grid.center(for: originalCoord).x
 
         // Pushing a top row in Endless mode flips parity so existing bubbles move straight down (same X).
-        let newTopRow: [BubbleKind] = Array(repeating: .color(.blue), count: 7)
+        let newTopRow: [BubbleKind] = Array(repeating: .color(.blue), count: 10)
         grid.pushTopRow(newTopRow)
 
         XCTAssertEqual(grid.parityOffset, 1)
-        XCTAssertEqual(grid.columnCount(forRow: 0), 7)
-        XCTAssertEqual(grid.columnCount(forRow: 1), 8)
-        XCTAssertEqual(grid.bubble(at: HexCoord(row: 1, col: 3)), .color(.red))
-        XCTAssertEqual(grid.center(for: HexCoord(row: 1, col: 3)).x, originalX, accuracy: 1e-9)
+        XCTAssertEqual(grid.columnCount(forRow: 0), 10)
+        XCTAssertEqual(grid.columnCount(forRow: 1), 11)
+        XCTAssertEqual(grid.bubble(at: HexCoord(row: 1, col: 5)), .color(.red))
+        XCTAssertEqual(grid.center(for: HexCoord(row: 1, col: 5)).x, originalX, accuracy: 1e-9)
     }
 
     func testHexNeighborsRespectEvenAndOddRowParity() {

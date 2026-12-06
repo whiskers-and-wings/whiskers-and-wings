@@ -1,9 +1,10 @@
 import Foundation
 
-/// 30 handcrafted, ceiling-anchored Puzzle stages across 3 themed worlds.
+/// 30 handcrafted, ceiling-anchored Puzzle stages designed for the 11×12 alternating hex grid
+/// across 3 themed worlds.
 /// Layout legend:
 ///   R = Red, B = Blue, G = Green, Y = Yellow, P = Purple, O = Orange, # = Iron/Stone, . = Empty
-/// Even rows take up to 8 symbols; odd rows take up to 7 symbols.
+/// Even rows MUST have exactly 11 symbols; odd rows MUST have exactly 10 symbols.
 public enum StageCatalog {
     public static let stages: [StageDefinition] = buildAllStages()
 
@@ -32,7 +33,10 @@ public enum StageCatalog {
         for (rowIndex, rawRow) in rows.enumerated() {
             let tokens = rawRow.filter { !$0.isWhitespace }
             let maxCols = (rowIndex % 2 == 1) ? HexGrid.oddRowColumns : HexGrid.evenRowColumns
-            precondition(tokens.count <= maxCols, "Stage \(id) row \(rowIndex) has \(tokens.count) tokens; max is \(maxCols)")
+            precondition(
+                tokens.count == maxCols,
+                "Stage \(id) row \(rowIndex) has \(tokens.count) tokens; expected exact \(maxCols)"
+            )
             for (colIndex, ch) in tokens.enumerated() {
                 let kind: BubbleKind?
                 switch ch {
@@ -74,362 +78,395 @@ public enum StageCatalog {
     private static func buildAllStages() -> [StageDefinition] {
         [
             // =========================================================================
-            // WORLD 1: COASTAL GLASS (Stages 1–10) — 3 to 4 colors, clean drops & banks
+            // WORLD 1: COASTAL GLASS (Stages 1–10) — 3 to 4 colors, wide drops & banks
+            // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
                 id: 1, world: .coastalGlass, name: "First Ripple",
-                shotsPerCeilingDrop: 10, allowSpecials: false, specialProbability: 0.0, parShots: 9,
+                shotsPerCeilingDrop: 10, allowSpecials: false, specialProbability: 0.0, parShots: 11,
                 rows: [
-                    "RRBBGGRR",
-                    "RBBGGRR",
-                    "..BGGB..",
-                    "..BGG..",
+                    "RRBBGGGBBRR",
+                    "RBBGGGGBBR",
+                    "..BBRRRBB..",
+                    "...BGGB...",
+                    "....GGG....",
                 ]
             ),
             makeStage(
                 id: 2, world: .coastalGlass, name: "Twin Anchors",
-                shotsPerCeilingDrop: 10, allowSpecials: false, specialProbability: 0.0, parShots: 11,
+                shotsPerCeilingDrop: 10, allowSpecials: false, specialProbability: 0.0, parShots: 13,
                 rows: [
-                    "RR....BB",
-                    "RR...BB",
-                    ".GG..GG.",
-                    ".YG..GY",
-                    "..Y..Y..",
+                    "RRR.....BBB",
+                    "RRR....BBB",
+                    ".GG.....GG.",
+                    ".GYY...YYG",
+                    "..YYY.YYY..",
+                    "...R...B..",
                 ]
             ),
             makeStage(
                 id: 3, world: .coastalGlass, name: "Glass Curtain",
-                shotsPerCeilingDrop: 9, allowSpecials: false, specialProbability: 0.0, parShots: 12,
+                shotsPerCeilingDrop: 9, allowSpecials: false, specialProbability: 0.0, parShots: 15,
                 rows: [
-                    "GGRRBBRR",
-                    "GRRBBGG",
-                    "BBRRGGBB",
-                    ".YYRRYY",
+                    "RRBBGGYYRRB",
+                    "RBBGGYYRBB",
+                    "BBGGYYRRBBG",
+                    ".GGYYRRBBG",
+                    "..YYRRBBG..",
                 ]
             ),
             makeStage(
                 id: 4, world: .coastalGlass, name: "Sea Arch",
-                shotsPerCeilingDrop: 9, allowSpecials: false, specialProbability: 0.0, parShots: 13,
+                shotsPerCeilingDrop: 9, allowSpecials: false, specialProbability: 0.0, parShots: 15,
                 rows: [
-                    "BBYYYYBB",
-                    "BYY..YY",
-                    "RR....RR",
-                    "RG...GR",
-                    "GG....GG",
+                    "BBBYYYYYBBB",
+                    "BBYYYYYYBB",
+                    "RR.......RR",
+                    "RGG....GGR",
+                    "GG.......GG",
+                    ".YY.....YY",
                 ]
             ),
             makeStage(
                 id: 5, world: .coastalGlass, name: "Chandelier",
-                shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.06, parShots: 12,
+                shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.06, parShots: 14,
                 rows: [
-                    "..RRRR..",
-                    "..BBBB.",
-                    ".GGYYGG.",
-                    ".GYRRYG",
-                    "..RYYR..",
+                    "R...RRR...R",
+                    "R...BBB..R",
+                    "G..GGYGG..G",
+                    "G.GYYRYYG.",
+                    "..YYRRRYY..",
+                    "...BYYB...",
                 ]
             ),
             makeStage(
                 id: 6, world: .coastalGlass, name: "Tide Pools",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.07, parShots: 14,
+                shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.07, parShots: 16,
                 rows: [
-                    "RRGGBBYY",
-                    "RGGBBYY",
-                    "GGBBYYRR",
-                    "GBBYYRR",
-                    ".BBYYRR.",
+                    "RRR.BBB.GGG",
+                    "RR..BB..GG",
+                    "YYY.RRR.BBB",
+                    "YY..RR..BB",
+                    ".GGGYYYRRR.",
+                    "..GGYYRR..",
                 ]
             ),
             makeStage(
                 id: 7, world: .coastalGlass, name: "Bank Corridor",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.07, parShots: 13,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.07, parShots: 16,
                 rows: [
-                    "YYYYBBBB",
-                    "YYY.BBB",
-                    "RR....GG",
-                    "RG...GR",
-                    "GG....RR",
-                    ".B....Y",
+                    "YYYYBBBBGGG",
+                    "YYY.BBB.GG",
+                    "RR.......RR",
+                    "RGG....GGR",
+                    "GG.......GG",
+                    "BB......BB",
+                    ".YY.....YY.",
                 ]
             ),
             makeStage(
                 id: 8, world: .coastalGlass, name: "Coral Crown",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.08, parShots: 15,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.08, parShots: 17,
                 rows: [
-                    "R.B.G.Y.",
-                    "RRBBGGY",
-                    "GGRRYYBB",
-                    "GRRYYBB",
-                    ".YBGGRY.",
+                    "R.B.G.Y.R.B",
+                    "RRBBGGYYRR",
+                    "GGRRYYBBRRG",
+                    "GRRYYBBRRG",
+                    ".YBGGRYBBY.",
+                    "..BGGYYBB.",
                 ]
             ),
             makeStage(
                 id: 9, world: .coastalGlass, name: "Driftwood",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.08, parShots: 15,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.08, parShots: 18,
                 rows: [
-                    "BBGGRRBB",
-                    "BGGRRBB",
-                    ".YYBBYY.",
-                    "..GGRR.",
-                    ".RRYYGG.",
-                    "..BYYB.",
+                    "BBGGRRYYBBG",
+                    "BGGRRYYBBG",
+                    ".YYBBGGRRY.",
+                    "..BBGGRRY.",
+                    ".RRYYBBGGR.",
+                    "..YYBBGGR.",
+                    "...BBRRG...",
                 ]
             ),
             makeStage(
                 id: 10, world: .coastalGlass, name: "Lighthouse",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.09, parShots: 16,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.09, parShots: 19,
                 rows: [
-                    "RRYYYYRR",
-                    "RYYYYRR",
-                    "GGBBBBGG",
-                    "GB.BB.G",
-                    ".R.GG.R.",
-                    "..YBBY.",
+                    "RRYYYYYYYRR",
+                    "RYYYYYYYYR",
+                    "GGBBB.BBBGG",
+                    "GB..B.B..G",
+                    ".R..GGG..R.",
+                    "...YBBBY..",
+                    "....RRR....",
                 ]
             ),
 
             // =========================================================================
             // WORLD 2: PRISM CAVERN (Stages 11–20) — 5 to 6 colors, Stone blockers
+            // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
                 id: 11, world: .prismCavern, name: "First Iron",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 14,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 16,
                 rows: [
-                    "RRP##PRR",
-                    "RPP..PP",
-                    "BBG##GBB",
-                    ".BGGGB.",
-                    "..YYYY..",
+                    "RRPP###PPRR",
+                    "RPP.....PP",
+                    "BBGG###GGBB",
+                    ".BGG...GGB",
+                    "..YYYYYYY..",
+                    "...BBRBB..",
                 ]
             ),
             makeStage(
                 id: 12, world: .prismCavern, name: "Hanging Stones",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 13,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 16,
                 rows: [
-                    "GG.BB.PP",
-                    "G..BB.P",
-                    "##.##.##",
-                    "RR.Y.RR",
-                    ".R.YY.R",
+                    "GGG.BBB.PPP",
+                    "GG..BB..PP",
+                    "###.###.###",
+                    "RR..YY..RR",
+                    ".R..YY..R..",
+                    "....GG....",
                 ]
             ),
             makeStage(
                 id: 13, world: .prismCavern, name: "Crystal Ribs",
-                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 16,
+                shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.10, parShots: 18,
                 rows: [
-                    "PPBBRRGG",
-                    "PB#RR#G",
-                    "YYPBBGYY",
-                    "Y#PBB#Y",
-                    ".OORROO.",
+                    "PPBBRRRBBPP",
+                    "PB#RRRR#BP",
+                    "YYPBBGBBPYY",
+                    "Y#PBBGBB#Y",
+                    ".OORRRRRRO.",
+                    "..GGOOGGG.",
                 ]
             ),
             makeStage(
                 id: 14, world: .prismCavern, name: "Keystone",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 15,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 18,
                 rows: [
-                    "OOYYYYOO",
-                    "O#YYYY#",
-                    "PPB##BPP",
-                    "PBB..BB",
-                    ".GGRRGG.",
-                    "..GRRG.",
+                    "OOYYYYYYYOO",
+                    "O#YYYYYY#O",
+                    "PPBB###BBPP",
+                    "PBB.....BB",
+                    ".GGRRRRRGG.",
+                    "..GRRYRRG.",
+                    "...BBPBB...",
                 ]
             ),
             makeStage(
                 id: 15, world: .prismCavern, name: "Prism Bridge",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 16,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 19,
                 rows: [
-                    "RRBBBBGG",
-                    "RBBBBGG",
-                    "##PPPP##",
-                    ".YYOOYY",
-                    ".GGRRGG.",
-                    "..PB.BP",
+                    "RRBBBBBBBRR",
+                    "RBBBBBBBBR",
+                    "###PPPPP###",
+                    ".YYOOOOOYY",
+                    ".GGRRRRRGG.",
+                    "..PBB.BBP.",
+                    "...YY.YY...",
                 ]
             ),
             makeStage(
                 id: 16, world: .prismCavern, name: "Stalactites",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 17,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.11, parShots: 19,
                 rows: [
-                    "R.B.G.Y.",
-                    "R.B.G.Y",
-                    "P.O.R.B.",
-                    "#.O.#.B",
-                    "G.P.Y.O.",
-                    "G.P.Y.O",
+                    "R.B.G.Y.P.O",
+                    "R.B.G.Y.PO",
+                    "P.O.R.B.G.Y",
+                    "#.O.#.B.#Y",
+                    "G.P.Y.O.R.B",
+                    "G.P.Y.O.RB",
+                    ".R.B.G.Y.P.",
                 ]
             ),
             makeStage(
                 id: 17, world: .prismCavern, name: "Iron Gate",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 16,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 19,
                 rows: [
-                    "PPGGGGPP",
-                    "P#GGGG#",
-                    "RR#OO#RR",
-                    "RB.OO.B",
-                    ".BBYYBB.",
-                    "..Y##Y.",
+                    "PPGGGGGGGPP",
+                    "P#GGGGGG#P",
+                    "RR#OOOOO#RR",
+                    "RB..OOO..B",
+                    ".BBYYYYYBB.",
+                    "..YY###YY.",
+                    "...PPPPP...",
                 ]
             ),
             makeStage(
                 id: 18, world: .prismCavern, name: "Geode Core",
-                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 18,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 20,
                 rows: [
-                    "BBOOOOBB",
-                    "BO#PP#O",
-                    "GGP##PGG",
-                    "G#RYYR#",
-                    ".RRYYRR.",
-                    "..GBBG.",
+                    "BBOOOOOOOBB",
+                    "BO#PPPPP#O",
+                    "GGPP###PPGG",
+                    "G#RRYYYRR#",
+                    ".RRYYYYYRR.",
+                    "..GBBBBBG.",
+                    "...OOPOO...",
                 ]
             ),
             makeStage(
                 id: 19, world: .prismCavern, name: "Quartz Zigzag",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.12, parShots: 17,
+                shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 20,
                 rows: [
-                    "RRYYBBGG",
-                    "#YYBBG#",
-                    "PPOORRYP",
-                    "P#OORR#",
-                    ".GGBBPP.",
-                    "..OYYO.",
+                    "RRYYBBGGRRY",
+                    "#YYBBGGRR#",
+                    "PPOORRYYPPO",
+                    "P#OORRYYP#",
+                    ".GGBBPPOOG.",
+                    "..BBPPOO..",
+                    "...YRRYY...",
                 ]
             ),
             makeStage(
                 id: 20, world: .prismCavern, name: "Cavern Crown",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 18,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 21,
                 rows: [
-                    "OO####OO",
-                    "OPRRRRP",
-                    "BBP##PBB",
-                    "BGGYYGG",
-                    ".RR##RR.",
-                    "..BPPB.",
+                    "OO#######OO",
+                    "OPRRRRRRPO",
+                    "BBPP###PPBB",
+                    "BGGYYYYGGB",
+                    ".RRR###RRR.",
+                    "..BBPPPBB.",
+                    "...GGOGG...",
                 ]
             ),
 
             // =========================================================================
             // WORLD 3: DEEP COSMOS (Stages 21–30) — 6 colors, Stone vaults, tight banks
+            // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
                 id: 21, world: .deepCosmos, name: "Orbit Ring",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.12, parShots: 18,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.12, parShots: 21,
                 rows: [
-                    "PPBBOOPP",
-                    "PB#OO#P",
-                    "GG####GG",
-                    "GRRYYRR",
-                    ".OYBBYO.",
-                    "..GPPG.",
+                    "PPBBOOOOBBP",
+                    "PB#OOOO#BP",
+                    "GG######GGG",
+                    "GRRYYYYRRG",
+                    ".OYYBBBYYO.",
+                    "..GGPPPGG.",
+                    "...RRRRR...",
                 ]
             ),
             makeStage(
                 id: 22, world: .deepCosmos, name: "Twin Nebulae",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.12, parShots: 19,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.12, parShots: 21,
                 rows: [
-                    "RRR..BBB",
-                    "R#R..B#",
-                    "GGP..PYY",
-                    "G#P..P#",
-                    "OOB..BRO",
-                    ".OY..YR",
+                    "RRRR...BBBB",
+                    "R#RR...BB#",
+                    "GGPP...PPYY",
+                    "G#PP...PP#",
+                    "OOBB...BRRO",
+                    ".OYY...YYR",
+                    "..GG...GG..",
                 ]
             ),
             makeStage(
                 id: 23, world: .deepCosmos, name: "Gravity Well",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 18,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 21,
                 rows: [
-                    "YYGGRRYY",
-                    "Y#GGRR#",
-                    "BB#PP#BB",
-                    "B#O##O#",
-                    ".OORRPP.",
-                    "..GYYG.",
+                    "YYGGRRRGGYY",
+                    "Y#GGRRRGG#",
+                    "BB#PPPPP#BB",
+                    "B#OO###OO#",
+                    ".OORRRRRPP.",
+                    "..GGYYYGG.",
+                    "...BBPBB...",
                 ]
             ),
             makeStage(
                 id: 24, world: .deepCosmos, name: "Asteroid Belt",
-                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 20,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 22,
                 rows: [
-                    "R#B#G#Y#",
-                    "PRBGYOP",
-                    "O#P#R#B#",
-                    "GYOPRBG",
-                    ".#Y#O#P.",
-                    "..BBRR.",
+                    "R#B#G#Y#P#O",
+                    "PRBGYOPRBG",
+                    "O#P#R#B#G#Y",
+                    "GYOPRBGYOP",
+                    ".#Y#O#P#R#.",
+                    "..BBRRGG..",
+                    "...PPYYP...",
                 ]
             ),
             makeStage(
                 id: 25, world: .deepCosmos, name: "Eclipse Vault",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.14, parShots: 19,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.14, parShots: 22,
                 rows: [
-                    "OO####OO",
-                    "O#PPPP#",
-                    "RR#BB#RR",
-                    "RGGYYGG",
-                    ".#R##R#.",
-                    "..OYYO.",
+                    "OO#######OO",
+                    "O#PPPPPP#O",
+                    "RR#BBBBB#RR",
+                    "RGGYYYYGGR",
+                    ".#RR###RR#.",
+                    "..OOYYYOO.",
+                    "...GGPGG...",
                 ]
             ),
             makeStage(
                 id: 26, world: .deepCosmos, name: "Comet Tail",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.13, parShots: 18,
+                shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.13, parShots: 21,
                 rows: [
-                    "BBBBGGGG",
-                    "B#RYYR#",
-                    ".PP##PP.",
-                    "..OOOO.",
-                    ".R#GG#R.",
-                    "..BBYY.",
+                    "BBBBGGGGGGG",
+                    "B#RRYYYYR#",
+                    ".PPP###PPP.",
+                    "..OOOOOOO.",
+                    ".RR#GGG#RR.",
+                    "..BBYYYBB.",
+                    "...PPOPP...",
                 ]
             ),
             makeStage(
                 id: 27, world: .deepCosmos, name: "Prism Lattice",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.14, parShots: 20,
+                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.14, parShots: 23,
                 rows: [
-                    "RRPPBBGG",
-                    "#P#B#G#",
-                    "YYOORRPP",
-                    "#O#R#P#",
-                    "BBGGYYOO",
-                    ".G#Y#O.",
+                    "RRPPBBGGRRP",
+                    "#P#B#G#R#P",
+                    "YYOORRPPYYO",
+                    "#O#R#P#Y#O",
+                    "BBGGYYOOBBG",
+                    ".G#Y#O#B#G",
+                    "..RROOPPR..",
                 ]
             ),
             makeStage(
                 id: 28, world: .deepCosmos, name: "Binary Star",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.14, parShots: 20,
+                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.14, parShots: 23,
                 rows: [
-                    "YYYYOOOO",
-                    "Y#R##B#",
-                    "RPPGGPPB",
-                    "R#G##G#",
-                    "BBOOOOBB",
-                    ".R#YY#R",
+                    "YYYYYOOOOOO",
+                    "Y#RR###BB#",
+                    "RPPPGGGPPPB",
+                    "R#GG###GG#",
+                    "BBOOOOOOOBB",
+                    ".RR#YYY#RR",
+                    "..PPGGGPP..",
                 ]
             ),
             makeStage(
                 id: 29, world: .deepCosmos, name: "Event Horizon",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.15, parShots: 21,
+                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.15, parShots: 24,
                 rows: [
-                    "PP####PP",
-                    "P#OYYO#",
-                    "RR#GG#RR",
-                    "B#R##R#",
-                    "BBGYYGBB",
-                    ".O#PP#O",
+                    "PP#######PP",
+                    "P#OOYYYOO#",
+                    "RR#GGGGG#RR",
+                    "B#RR###RR#",
+                    "BBGGYYYGGGB",
+                    ".OO#PPP#OO",
+                    "..RRBBBRR..",
                 ]
             ),
             makeStage(
                 id: 30, world: .deepCosmos, name: "Grand Finale",
-                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.16, parShots: 22,
+                shotsPerCeilingDrop: 5, allowSpecials: true, specialProbability: 0.16, parShots: 25,
                 rows: [
-                    "R#B##G#Y",
-                    "RPBOOGY",
-                    "O#P##R#B",
-                    "GYYPPBB",
-                    ".R####Y.",
-                    "..OGGO.",
+                    "R#B###G###Y",
+                    "RPBOOGYRPB",
+                    "O#P###R###B",
+                    "GYYPPBBGYY",
+                    ".RR#####YY.",
+                    "..OOGGGGO.",
+                    "...BBPPB...",
                 ]
             ),
         ]

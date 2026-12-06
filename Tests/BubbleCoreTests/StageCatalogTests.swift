@@ -30,6 +30,10 @@ final class StageCatalogTests: XCTestCase {
             let floating = grid.floatingCoords()
             XCTAssertTrue(floating.isEmpty, "Stage \(stage.id) has unanchored floating bubbles: \(floating)")
             XCTAssertFalse(grid.remainingColors().isEmpty, "Stage \(stage.id) must have at least one matchable color")
+
+            // Verify every stage actually uses the wider 11-column canvas (not leftover 8-col layouts).
+            let maxUsedCol = stage.layout.keys.map(\.col).max() ?? 0
+            XCTAssertGreaterThanOrEqual(maxUsedCol, 8, "Stage \(stage.id) should utilize the 11-column board width")
         }
     }
 
