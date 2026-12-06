@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(BubbleCore)
+import BubbleCore
+#endif
 
 #if os(macOS)
 import AppKit
@@ -6,6 +9,10 @@ import AppKit
 
 @main
 struct BubblePopApp: App {
+    @StateObject private var appState = AppState()
+    private let soundEngine = SoundEffectsEngine()
+    private let haptics = HapticsController()
+
     init() {
         #if os(macOS)
         Self.handleScreenshotIfRequested()
@@ -13,12 +20,33 @@ struct BubblePopApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
         #if os(macOS)
-        .defaultSize(width: 480, height: 760)
+        Window("Bubble Pop", id: "main") {
+            rootView
+        }
+        .defaultSize(width: 500, height: 780)
+        #else
+        WindowGroup {
+            rootView
+        }
         #endif
+    }
+
+    private var rootView: some View {
+        ContentView(appState: appState)
+            .onAppear {
+                appState.onSoundEvent = { [soundEngine] event in
+                    soundEngine.play(event)
+                }
+                appState.onSoundEnabledChanged = { [soundEngine] enabled in
+                    if !enabled {
+                        soundEngine.stop()
+                    }
+                }
+                appState.onHapticEvent = { [haptics] event in
+                    haptics.play(event)
+                }
+            }
     }
 
     #if os(macOS)
@@ -27,17 +55,38 @@ struct BubblePopApp: App {
         let args = CommandLine.arguments
         guard let flagIndex = args.firstIndex(of: "--screenshot") else { return }
         guard flagIndex + 1 < args.count, !args[flagIndex + 1].isEmpty, !args[flagIndex + 1].hasPrefix("--") else {
-            fputs("Usage: BubblePop --screenshot <file.png>\n", stderr)
+            fputs("Usage: BubblePop --screenshot <file.png> [--screen home|worlds|play|settings]\n", stderr)
             Foundation.exit(2)
         }
         let destination = URL(fileURLWithPath: args[flagIndex + 1])
 
+        let screenArg: String
+        if let screenIdx = args.firstIndex(of: "--screen"), screenIdx + 1 < args.count {
+            screenArg = args[screenIdx + 1]
+        } else {
+            screenArg = "play"
+        }
+
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
 
-        let host = NSHostingView(rootView: ContentView())
+        // Isolated ephemeral defaults so --screenshot is deterministic regardless of local player state.
+        let suiteName = "local.bubblepop.screenshot.\(ProcessInfo.processInfo.processIdentifier)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let state = AppState(userDefaults: defaults, initialScreen: .home)
+        switch screenArg {
+        case "home": state.screen = .home
+        case "worlds": state.screen = .worldSelect
+        case "settings": state.screen = .settings
+        default: state.startPuzzle(stageId: 1)
+        }
+
+        let host = NSHostingView(rootView: ContentView(appState: state))
         let window = NSWindow(
-            contentRect: NSRect(x: -20000, y: -20000, width: 480, height: 760),
+            contentRect: NSRect(x: -20000, y: -20000, width: 500, height: 780),
             styleMask: .borderless,
             backing: .buffered,
             defer: false

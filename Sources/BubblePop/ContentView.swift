@@ -4,43 +4,46 @@ import BubbleCore
 #endif
 
 public struct ContentView: View {
-    public init() {}
+    @ObservedObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
 
-    public var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Image(systemName: "bubbles.and.sparkles.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
-
-                Text("Bubble Pop")
-                    .font(.largeTitle.bold())
-                    .multilineTextAlignment(.center)
-
-                Text("Classic Bubble Shooter")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                Text("Environment ready")
-                    .font(.footnote)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.quaternary, in: Capsule())
-            }
-            .frame(maxWidth: .infinity)
-            .padding(32)
-        }
-        .frame(minWidth: 320, minHeight: 480)
-        .background(Self.canvasBackground.ignoresSafeArea())
+    public init(appState: AppState) {
+        self.appState = appState
     }
 
-    private static var canvasBackground: Color {
+    public var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: BubblePalette.worldBackdropColors(for: activeWorld, dark: colorScheme == .dark),
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
+            switch appState.screen {
+            case .home:
+                HomeView(appState: appState)
+            case .worldSelect:
+                WorldSelectView(appState: appState)
+            case .playing:
+                GameScreenView(appState: appState)
+            case .settings:
+                SettingsView(appState: appState)
+            }
+        }
         #if os(macOS)
-        Color(nsColor: .windowBackgroundColor)
-        #else
-        Color(uiColor: .systemBackground)
+        .frame(minWidth: 340, minHeight: 540)
         #endif
+    }
+
+    private var activeWorld: WorldTheme {
+        switch appState.screen {
+        case .playing:
+            return appState.engine.worldTheme
+        case .worldSelect:
+            return appState.selectedWorld
+        case .home, .settings:
+            return StageCatalog.stage(id: appState.progress.highestUnlockedStage)?.world ?? .coastalGlass
+        }
     }
 }

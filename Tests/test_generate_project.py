@@ -29,6 +29,7 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn("PrivacyInfo.xcprivacy", first)
             self.assertIn('IPHONEOS_DEPLOYMENT_TARGET = "17.0"', first)
             self.assertIn('BUBBLEPOP_APP_BUNDLE_IDENTIFIER = "local.bubblepop.app"', first)
+            self.assertIn('SWIFT_INCLUDE_PATHS = "\\"$(SRCROOT)/Sources/BubbleAudioDSP/include\\""', first)
 
 
 if __name__ == "__main__":

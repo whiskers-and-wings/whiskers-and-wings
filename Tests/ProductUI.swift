@@ -2,10 +2,20 @@ import AppKit
 import SwiftUI
 import Vision
 
-// Standalone offscreen macOS snapshot + Vision OCR check across Light/Dark,
-// narrow/wide windows, and Accessibility Large Text (adapted from still-soundscapes).
+// Standalone offscreen macOS snapshot + Vision OCR check across Home, Worlds,
+// Gameplay (Light, Dark, Stone/World 2, iPad Landscape), Settings, and Large Text.
 @main
 struct ProductUI {
+    struct UICase {
+        let name: String
+        let width: Double
+        let height: Double
+        let large: Bool
+        let dark: Bool
+        let setup: @MainActor (AppState) -> Void
+        let expectedLabels: [String]
+    }
+
     @MainActor
     static func main() throws {
         guard CommandLine.arguments.count >= 2 else {
@@ -18,18 +28,76 @@ struct ProductUI {
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-        let cases: [(name: String, width: Double, height: Double, large: Bool, dark: Bool)] = [
-            ("393-portrait-light", 393, 752, false, false),
-            ("393-portrait-dark", 393, 752, false, true),
-            ("1024-wide-light", 1024, 768, false, false),
-            ("393-large-text", 393, 900, true, false),
+        let suiteName = "local.bubblepop.productui.ephemeral"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let cases: [UICase] = [
+            UICase(
+                name: "home-portrait-light",
+                width: 393, height: 780, large: false, dark: false,
+                setup: { state in state.screen = .home },
+                expectedLabels: ["Bubble Pop", "Play Stage 1", "Worlds", "Endless Arcade", "Settings"]
+            ),
+            UICase(
+                name: "worlds-portrait-dark",
+                width: 393, height: 780, large: false, dark: true,
+                setup: { state in
+                    state.selectedWorld = .coastalGlass
+                    state.screen = .worldSelect
+                },
+                expectedLabels: ["Coastal Glass", "Stage 1", "First Ripple"]
+            ),
+            UICase(
+                name: "play-stage1-light",
+                width: 393, height: 780, large: false, dark: false,
+                setup: { state in
+                    state.startPuzzle(stageId: 1)
+                    state.engine.setAimAngle(126.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 1", "First Ripple", "Score", "Swap"]
+            ),
+            UICase(
+                name: "play-stage11-stone-dark",
+                width: 393, height: 780, large: false, dark: true,
+                setup: { state in
+                    state.startPuzzle(stageId: 11)
+                    state.engine.setAimAngle(54.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 11", "First Iron", "Score", "Swap"]
+            ),
+            UICase(
+                name: "play-ipad-cosmos-dark",
+                width: 1024, height: 768, large: false, dark: true,
+                setup: { state in
+                    state.startPuzzle(stageId: 21)
+                    state.engine.setAimAngle(118.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 21", "Orbit Ring", "Score", "Swap"]
+            ),
+            UICase(
+                name: "settings-light",
+                width: 393, height: 780, large: false, dark: false,
+                setup: { state in state.screen = .settings },
+                expectedLabels: ["Settings", "Sound Effects", "Colorblind Symbols", "Unlock All Stages"]
+            ),
+            UICase(
+                name: "home-large-text",
+                width: 393, height: 960, large: true, dark: false,
+                setup: { state in state.screen = .home },
+                expectedLabels: ["Bubble Pop", "Play Stage 1", "Endless Arcade"]
+            ),
         ]
 
         for item in cases {
+            let state = AppState(userDefaults: defaults, initialScreen: .home)
+            item.setup(state)
+
             let host = NSHostingView(
-                rootView: ContentView()
+                rootView: ContentView(appState: state)
                     .preferredColorScheme(item.dark ? .dark : .light)
-                    .dynamicTypeSize(item.large ? .accessibility3 : .large)
+                    .dynamicTypeSize(item.large ? .accessibility2 : .large)
             )
             let window = NSWindow(
                 contentRect: NSRect(x: -20000, y: -20000, width: item.width, height: item.height),
@@ -39,6 +107,7 @@ struct ProductUI {
             )
             window.appearance = NSAppearance(named: item.dark ? .darkAqua : .aqua)
             window.isReleasedWhenClosed = false
+            window.backgroundColor = .windowBackgroundColor
             window.contentView = host
             window.orderFront(nil)
 
@@ -71,12 +140,12 @@ struct ProductUI {
                 encoding: .utf8
             )
 
-            for expected in ["Bubble Pop", "Classic Bubble Shooter"] {
+            for expected in item.expectedLabels {
                 if !labels.localizedCaseInsensitiveContains(expected) {
                     throw NSError(
                         domain: "BubblePop.UI",
                         code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "Missing expected label '\(expected)' in \(item.name)"]
+                        userInfo: [NSLocalizedDescriptionKey: "Missing expected label '\(expected)' in \(item.name). Visible:\n\(labels)"]
                     )
                 }
             }

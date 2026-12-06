@@ -9,14 +9,20 @@ let package = Package(
         .executable(name: "BubblePop", targets: ["BubblePop"]),
     ],
     targets: [
+        .target(
+            name: "BubbleAudioDSP",
+            publicHeadersPath: "include"
+        ),
         .target(name: "BubbleCore"),
         .executableTarget(
             name: "BubblePop",
-            dependencies: ["BubbleCore"]
+            dependencies: ["BubbleCore", "BubbleAudioDSP"],
+            linkerSettings: [.linkedFramework("AVFoundation")]
         ),
         .testTarget(
             name: "BubbleCoreTests",
-            dependencies: ["BubbleCore"]
+            dependencies: ["BubbleCore", "BubbleAudioDSP"]
         ),
-    ]
+    ],
+    cLanguageStandard: .c11
 )
