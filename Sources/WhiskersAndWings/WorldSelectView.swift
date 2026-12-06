@@ -63,8 +63,13 @@ struct WorldSelectView: View {
         }
     }
 
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     private func worldBanner(for world: WorldTheme) -> some View {
         let accent = BubblePalette.worldAccent(for: world)
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let factsFound = AnimalFactCatalog.facts(in: world).filter {
             appState.progress.isFactUnlocked(stageId: $0.stageId, unlockAll: appState.preferences.unlockAllStages)
         }.count
@@ -83,7 +88,7 @@ struct WorldSelectView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Companion: \(world.companionName) (\(world.companionSpecies)) · \(factsFound)/10 Field Notes")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
             }
             Spacer(minLength: 0)
         }
@@ -94,7 +99,7 @@ struct WorldSelectView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(accent.opacity(colorSchemeContrast == .increased ? 0.70 : 0.30), lineWidth: 1.2)
+                .stroke(accent.opacity(increaseContrast ? 0.70 : 0.30), lineWidth: increaseContrast ? 1.5 : 1.2)
         )
         .accessibilityElement(children: .combine)
     }
@@ -107,6 +112,8 @@ struct WorldSelectView: View {
         let record = appState.progress.stageRecords[stage.id]
         let factDiscovered = appState.progress.isFactUnlocked(stageId: stage.id, unlockAll: appState.preferences.unlockAllStages)
         let accent = BubblePalette.worldAccent(for: stage.world)
+        let textAccent = BubblePalette.worldTextAccent(for: stage.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        let highlight = BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
 
         return Button {
             if unlocked {
@@ -117,7 +124,7 @@ struct WorldSelectView: View {
                 HStack {
                     Text("Stage \(stage.id)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(unlocked ? accent : .secondary)
+                        .foregroundStyle(unlocked ? textAccent : .secondary)
                     Spacer()
                     if unlocked {
                         starsRow(count: record?.stars ?? 0)
@@ -137,11 +144,11 @@ struct WorldSelectView: View {
                 if stage.objective != .clearAll {
                     HStack(spacing: 4) {
                         Image(systemName: objectiveIcon(for: stage.objective))
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                         Text(stage.objective.badgeTitle)
                             .font(.caption2.weight(.semibold))
                     }
-                    .foregroundStyle(unlocked ? Color.orange : .secondary)
+                    .foregroundStyle(unlocked ? highlight : .secondary)
                     .lineLimit(1)
                 }
 
@@ -161,7 +168,7 @@ struct WorldSelectView: View {
                     if factDiscovered {
                         Image(systemName: "book.fill")
                             .font(.caption2)
-                            .foregroundStyle(accent)
+                            .foregroundStyle(textAccent)
                     }
                     if stage.layout.values.contains(.stone) {
                         Image(systemName: "shield.fill")

@@ -26,7 +26,7 @@ struct SettingsView: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("v0.3")
+                Text(appVersionLabel)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -150,6 +150,12 @@ struct SettingsView: View {
         }
     }
 
+    private var appVersionLabel: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let trimmed = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "v\(trimmed.isEmpty ? "0.3.0" : trimmed)"
+    }
+
     private func accessibilityRow(title: String, active: Bool, detail: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -162,7 +168,14 @@ struct SettingsView: View {
             Spacer()
             Text(active ? "On" : "System Off")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(active ? Color.green : .secondary)
+                .foregroundStyle(
+                    active
+                        ? BubblePalette.statusPositiveTextColor(
+                            dark: colorScheme == .dark,
+                            increaseContrast: colorSchemeContrast == .increased
+                        )
+                        : .secondary
+                )
         }
         .accessibilityElement(children: .combine)
     }

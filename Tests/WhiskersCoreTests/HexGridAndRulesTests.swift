@@ -203,15 +203,35 @@ final class HexGridAndRulesTests: XCTestCase {
     }
 
     func testPuzzleCeilingDropsAfterConfiguredShots() {
-        var engine = GameEngine(stageId: 1, seed: 42)
-        let threshold = engine.stageDefinition!.shotsPerCeilingDrop
-        XCTAssertEqual(engine.shotsUntilCeilingDrop, threshold)
+        // Use a custom stage with enough distinct anchor clusters that firing 4 non-matching shots
+        // cannot clear the stage, guaranteeing the ceiling-drop assertions always execute.
+        let stage = StageDefinition(
+            id: 1,
+            world: .redPandaGrove,
+            stageInWorld: 1,
+            name: "Ceiling Drop Regression",
+            shotsPerCeilingDrop: 4,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 12,
+            layout: [
+                HexCoord(row: 0, col: 0): .color(.red),
+                HexCoord(row: 0, col: 1): .color(.blue),
+                HexCoord(row: 0, col: 5): .color(.green),
+                HexCoord(row: 0, col: 9): .color(.yellow),
+                HexCoord(row: 0, col: 10): .color(.red),
+            ],
+            palette: [.red, .blue, .green, .yellow],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 42, initialBubble: .color(.red))
+        XCTAssertEqual(engine.shotsUntilCeilingDrop, 4)
 
         var ceilingDropped = false
-        for shotIndex in 0..<threshold {
-            guard engine.status == .ready else { break }
-            let angle = (30.0 + Double((shotIndex * 19) % 120)) * .pi / 180.0
-            engine.setAimAngle(angle)
+        for shotIndex in 0..<4 {
+            XCTAssertEqual(engine.status, .ready, "Engine should remain ready before shot \(shotIndex + 1)")
+            // Aim straight up at the green anchor so shots stack without clearing the distant anchors.
+            engine.setAimAngle(.pi * 0.5)
             XCTAssertTrue(engine.fire())
             for _ in 0..<240 {
                 if let res = engine.step(dt: 1.0 / 60.0) {
@@ -220,10 +240,265 @@ final class HexGridAndRulesTests: XCTestCase {
                 }
             }
         }
-        if engine.status != .won {
-            XCTAssertTrue(ceilingDropped, "Puzzle ceiling should drop after shotsPerCeilingDrop shots")
-            XCTAssertGreaterThanOrEqual(engine.grid.ceilingDropOffset, 1)
+        XCTAssertNotEqual(engine.status, .won, "Test setup must not short-circuit ceiling drop via early win")
+        XCTAssertTrue(ceilingDropped, "Puzzle ceiling MUST drop after shotsPerCeilingDrop shots")
+        XCTAssertEqual(engine.grid.ceilingDropOffset, 1)
+    }
+
+    func testAimGuideMatchesPhysicsExactlyAcrossFrameRatesOnAll30Stages() {
+        let frameRates: [Double] = [30.0, 60.0, 120.0]
+
+        // Explicitly verify the historically failing Stage 1 @ 118.41° case plus full sweep across all 30 stages.
+        let stage1 = StageCatalog.stage(id: 1)!
+        let stage1Grid = HexGrid(parityOffset: stage1.initialParity, cells: stage1.layout)
+        let exactAngle = 118.41 * .pi / 180.0
+        let exactGuide = Ballistics.computeAimGuide(
+            grid: stage1Grid,
+            origin: HexGrid.launcherOrigin,
+            angleRadians: exactAngle,
+            maxBounces: 1,
+            piercing: false,
+            bubbleKind: .color(.red)
+        )
+        XCTAssertNotNil(exactGuide.predictedSnapCoord)
+        for hz in frameRates {
+            var proj = ActiveProjectile(
+                position: HexGrid.launcherOrigin,
+                velocity: Ballistics.velocity(forAngleRadians: exactAngle),
+                kind: .color(.red)
+            )
+            var collided = false
+            for _ in 0..<Int(hz * 6) {
+                if Ballistics.stepProjectile(&proj, grid: stage1Grid, dt: 1.0 / hz) {
+                    collided = true
+                    break
+                }
+            }
+            XCTAssertTrue(collided, "Stage 1 @ 118.41° failed to collide at \(hz) Hz")
+            XCTAssertEqual(
+                stage1Grid.nearestEmptyCoord(to: proj.position),
+                exactGuide.predictedSnapCoord,
+                "Stage 1 @ 118.41° mismatch at \(hz) Hz"
+            )
+            XCTAssertEqual(proj.bouncedDuringFlight, exactGuide.bounced)
         }
+
+        var checkedPredictions = 0
+        for stage in StageCatalog.stages {
+            let grid = HexGrid(parityOffset: stage.initialParity, cells: stage.layout)
+            let kind: BubbleKind = .color(stage.palette.first ?? .red)
+            for deg in stride(from: 10.0, through: 170.0, by: 2.0) {
+                let rad = deg * .pi / 180.0
+                let guide = Ballistics.computeAimGuide(
+                    grid: grid,
+                    origin: HexGrid.launcherOrigin,
+                    angleRadians: rad,
+                    maxBounces: 1,
+                    piercing: false,
+                    bubbleKind: kind
+                )
+                guard let predicted = guide.predictedSnapCoord else { continue }
+                checkedPredictions += 1
+
+                for hz in frameRates {
+                    var proj = ActiveProjectile(
+                        position: HexGrid.launcherOrigin,
+                        velocity: Ballistics.velocity(forAngleRadians: rad),
+                        kind: kind
+                    )
+                    var collided = false
+                    for _ in 0..<Int(hz * 6) {
+                        if Ballistics.stepProjectile(&proj, grid: grid, dt: 1.0 / hz) {
+                            collided = true
+                            break
+                        }
+                    }
+                    XCTAssertTrue(collided, "Stage \(stage.id) @ \(deg)° did not collide at \(hz) Hz")
+                    let actualSnap = grid.nearestEmptyCoord(to: proj.position)
+                    XCTAssertEqual(
+                        actualSnap,
+                        predicted,
+                        "Stage \(stage.id) @ \(deg)° at \(hz) Hz: guide predicted \(predicted) but physics snapped to \(String(describing: actualSnap))"
+                    )
+                    XCTAssertEqual(
+                        proj.bouncedDuringFlight,
+                        guide.bounced,
+                        "Stage \(stage.id) @ \(deg)° bounce mismatch at \(hz) Hz"
+                    )
+                }
+            }
+        }
+        XCTAssertGreaterThan(checkedPredictions, 1200, "Should verify over a thousand predicted shots across all 30 stages")
+    }
+
+    func testGameEngineDeterminismAcross30And60And120Hz() {
+        let angles = [118.41, 64.5, 142.0, 90.0, 38.25, 125.75].map { $0 * .pi / 180.0 }
+
+        func runSimulation(hz: Double) -> (GameEngine, [ShotResolution]) {
+            var engine = GameEngine(stageId: 1, seed: 2026)
+            var resolutions: [ShotResolution] = []
+            for angle in angles {
+                guard engine.status == .ready else { break }
+                engine.setAimAngle(angle)
+                let guide = engine.aimGuide()
+                XCTAssertTrue(engine.fire())
+                var settled: ShotResolution?
+                for _ in 0..<Int(hz * 6) {
+                    if let res = engine.step(dt: 1.0 / hz) {
+                        settled = res
+                        break
+                    }
+                }
+                guard let res = settled else {
+                    XCTFail("Shot did not settle at \(hz) Hz")
+                    break
+                }
+                if let predicted = guide.predictedSnapCoord {
+                    XCTAssertEqual(res.snappedCoord, predicted, "Engine snap must match aimGuide at \(hz) Hz")
+                }
+                resolutions.append(res)
+            }
+            return (engine, resolutions)
+        }
+
+        let (engine30, res30) = runSimulation(hz: 30.0)
+        let (engine60, res60) = runSimulation(hz: 60.0)
+        let (engine120, res120) = runSimulation(hz: 120.0)
+
+        XCTAssertEqual(res30, res60)
+        XCTAssertEqual(res60, res120)
+        XCTAssertEqual(engine30, engine60)
+        XCTAssertEqual(engine60, engine120)
+    }
+
+    func testNearestEmptyCoordFallbackPicksClosestCellAcrossAllRows() {
+        var grid = HexGrid(parityOffset: 0)
+        // Fill rows 0...8 EXCEPT one distant empty cell at (0, 10).
+        // Target point is near row 6, col 5 -> local band rows 4...8 is completely full!
+        // Full-grid fallback must scan past row 0 and pick the much closer empty cell on row 9.
+        for row in 0...8 {
+            for col in 0..<grid.columnCount(forRow: row) {
+                if row == 0 && col == 10 { continue }
+                grid.set(.color(.blue), at: HexCoord(row: row, col: col))
+            }
+        }
+        let target = grid.center(for: HexCoord(row: 6, col: 5))
+        let coord = grid.nearestEmptyCoord(to: target)
+        XCTAssertNotNil(coord)
+        XCTAssertEqual(coord?.row, 9, "Full-grid fallback must not early-return a distant empty cell on row 0")
+        XCTAssertNil(grid.bubble(at: coord!))
+    }
+
+    func testSettleFallbackNeverOverwritesOccupiedRowZeroWhenGridIsCompletelyFull() {
+        var layout: [HexCoord: BubbleKind] = [:]
+        let tempGrid = HexGrid(parityOffset: 0)
+        // Fill through dangerRow + 8 so even the full-grid fallback (maxSearchRow + 4) has zero empty cells.
+        for row in 0...(HexGrid.dangerRow + 8) {
+            for col in 0..<tempGrid.columnCount(forRow: row) {
+                layout[HexCoord(row: row, col: col)] = .stone
+            }
+        }
+        let stage = StageDefinition(
+            id: 99,
+            world: .redPandaGrove,
+            stageInWorld: 1,
+            name: "Full Grid Fail-Safe",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 10,
+            layout: layout,
+            palette: [.red, .blue],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 1, initialBubble: .color(.red))
+        let rowZeroBefore = (0..<engine.grid.columnCount(forRow: 0)).map {
+            engine.grid.bubble(at: HexCoord(row: 0, col: $0))
+        }
+
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        var resolution: ShotResolution?
+        for _ in 0..<120 {
+            if let res = engine.step(dt: 1.0 / 60.0) {
+                resolution = res
+                break
+            }
+        }
+        XCTAssertNotNil(resolution)
+        XCTAssertFalse(resolution!.didSnap, "Fail-safe settle must report didSnap == false when no empty cell exists")
+        XCTAssertEqual(engine.status, .lost)
+        XCTAssertEqual(resolution!.statusAfterShot, .lost)
+
+        let rowZeroAfter = (0..<engine.grid.columnCount(forRow: 0)).map {
+            engine.grid.bubble(at: HexCoord(row: 0, col: $0))
+        }
+        XCTAssertEqual(rowZeroAfter, rowZeroBefore, "Fail-safe settle must never overwrite occupied row-0 cells")
+    }
+
+    func testDangerLineLossOnDirectSnapAndOnCeilingDrop() {
+        // Case A: Direct snap reaching HexGrid.dangerRow triggers loss.
+        var verticalColumn: [HexCoord: BubbleKind] = [:]
+        for row in 0..<HexGrid.dangerRow {
+            verticalColumn[HexCoord(row: row, col: 5)] = (row % 2 == 0) ? .color(.blue) : .color(.green)
+        }
+        let directStage = StageDefinition(
+            id: 97,
+            world: .redPandaGrove,
+            stageInWorld: 1,
+            name: "Direct Danger Line",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 10,
+            layout: verticalColumn,
+            palette: [.red, .blue, .green],
+            objective: .clearAll
+        )
+        var directEngine = GameEngine(customStage: directStage, seed: 5, initialBubble: .color(.red))
+        directEngine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(directEngine.fire())
+        var directRes: ShotResolution?
+        for _ in 0..<240 {
+            if let res = directEngine.step(dt: 1.0 / 60.0) {
+                directRes = res
+                break
+            }
+        }
+        XCTAssertNotNil(directRes)
+        XCTAssertTrue(directRes!.didSnap)
+        XCTAssertEqual(directRes!.statusAfterShot, .lost)
+        XCTAssertEqual(directEngine.status, .lost)
+
+        // Case B: Ceiling drop pushing row (dangerRow - 1) to visual row dangerRow triggers loss.
+        let dropStage = StageDefinition(
+            id: 98,
+            world: .redPandaGrove,
+            stageInWorld: 1,
+            name: "Ceiling Drop Danger Line",
+            shotsPerCeilingDrop: 1,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 10,
+            layout: verticalColumn,
+            palette: [.red, .blue, .green],
+            objective: .clearAll
+        )
+        var dropEngine = GameEngine(customStage: dropStage, seed: 6, initialBubble: .color(.red))
+        // Fire to the far left ceiling (row 0) so the shot itself snaps high up, while the ceiling drop pushes row 22 to dangerRow 23.
+        dropEngine.setAimAngle(140.0 * .pi / 180.0)
+        XCTAssertTrue(dropEngine.fire())
+        var dropRes: ShotResolution?
+        for _ in 0..<240 {
+            if let res = dropEngine.step(dt: 1.0 / 60.0) {
+                dropRes = res
+                break
+            }
+        }
+        XCTAssertNotNil(dropRes)
+        XCTAssertTrue(dropRes!.ceilingDropped)
+        XCTAssertEqual(dropRes!.statusAfterShot, .lost)
+        XCTAssertEqual(dropEngine.status, .lost)
     }
 
     func testNearestEmptyCoordNeverOverwritesOccupiedRowZeroBand() {

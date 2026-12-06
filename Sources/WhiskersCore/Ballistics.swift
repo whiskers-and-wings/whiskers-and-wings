@@ -1,6 +1,8 @@
 import Foundation
 
 /// Exact continuous ballistics, wall reflections, piercing Fireball motion, and 1-bounce aim guide raycast.
+/// Both `computeAimGuide` and `stepProjectile` share the same analytic swept-circle time-of-impact solver so
+/// predicted landing cells match actual shot physics identically across all frame rates.
 public enum Ballistics {
     public static let minAngleDegrees: Double = 10.0
     public static let maxAngleDegrees: Double = 170.0
@@ -14,7 +16,20 @@ public enum Ballistics {
     /// Slightly wider burn corridor for piercing Fireball shots.
     public static let fireballDiameter: Double = HexGrid.bubbleDiameter * 0.98
     public static let fireballDistanceSquared: Double = fireballDiameter * fireballDiameter
-    private static let maxSubstepDistance: Double = 0.12
+
+    private enum SegmentImpact {
+        case bubble(distance: Double, point: Point2D)
+        case ceiling(distance: Double, point: Point2D)
+        case leftWall(distance: Double, point: Point2D)
+        case rightWall(distance: Double, point: Point2D)
+
+        var distance: Double {
+            switch self {
+            case let .bubble(d, _), let .ceiling(d, _), let .leftWall(d, _), let .rightWall(d, _):
+                return d
+            }
+        }
+    }
 
     public static func clampAngle(radians: Double) -> Double {
         min(maxAngleRadians, max(minAngleRadians, radians))
@@ -38,6 +53,87 @@ public enum Ballistics {
         return Vector2D(dx: cos(clamped) * speed, dy: -sin(clamped) * speed)
     }
 
+    /// Analytic raycast from `origin` along unit direction `(dirX, dirY)` against:
+    /// - existing bubbles (circles of radius `collisionDiameter`, when `!piercing`),
+    /// - ceiling (`y = ceilingStopY`),
+    /// - left/right walls (`x = minX` and `x = maxX`).
+    /// Tie-breaking precedence: bubble <= ceiling <= wall (prevents tunneling and phantom corner bounces).
+    private static func nextSegmentImpact(
+        origin: Point2D,
+        dirX: Double,
+        dirY: Double,
+        minX: Double,
+        maxX: Double,
+        ceilingStopY: Double,
+        centers: [Point2D],
+        piercing: Bool
+    ) -> SegmentImpact? {
+        var bestCeilingDist = Double.infinity
+        if origin.y <= ceilingStopY {
+            bestCeilingDist = 0.0
+        } else if dirY < -1e-12 {
+            bestCeilingDist = max(0.0, (ceilingStopY - origin.y) / dirY)
+        }
+
+        var bestWallDist = Double.infinity
+        var hitLeftWall = false
+        if dirX < -1e-12 {
+            bestWallDist = origin.x <= minX ? 0.0 : (minX - origin.x) / dirX
+            hitLeftWall = true
+        } else if dirX > 1e-12 {
+            bestWallDist = origin.x >= maxX ? 0.0 : (maxX - origin.x) / dirX
+            hitLeftWall = false
+        }
+
+        var bestBubbleDist = Double.infinity
+        if !piercing {
+            let radiusSq = collisionDistanceSquared
+            for center in centers {
+                let mx = origin.x - center.x
+                let my = origin.y - center.y
+                let c = mx * mx + my * my - radiusSq
+                if c <= 0.0 {
+                    bestBubbleDist = 0.0
+                    break
+                }
+                let b = mx * dirX + my * dirY
+                if b > 0.0 {
+                    continue
+                }
+                let disc = b * b - c
+                if disc < 0.0 {
+                    continue
+                }
+                let t = max(0.0, -b - disc.squareRoot())
+                if t < bestBubbleDist {
+                    bestBubbleDist = t
+                }
+            }
+        }
+
+        let earliest = min(bestBubbleDist, min(bestCeilingDist, bestWallDist))
+        guard earliest.isFinite else { return nil }
+
+        if bestBubbleDist <= bestCeilingDist && bestBubbleDist <= bestWallDist {
+            let hitX = max(minX, min(maxX, origin.x + dirX * bestBubbleDist))
+            let hitY = max(ceilingStopY, origin.y + dirY * bestBubbleDist)
+            return .bubble(distance: bestBubbleDist, point: Point2D(x: hitX, y: hitY))
+        }
+
+        if bestCeilingDist <= bestWallDist {
+            let hitX = max(minX, min(maxX, origin.x + dirX * bestCeilingDist))
+            return .ceiling(distance: bestCeilingDist, point: Point2D(x: hitX, y: ceilingStopY))
+        }
+
+        let wallX = hitLeftWall ? minX : maxX
+        let wallY = max(ceilingStopY, origin.y + dirY * bestWallDist)
+        if hitLeftWall {
+            return .leftWall(distance: bestWallDist, point: Point2D(x: wallX, y: wallY))
+        } else {
+            return .rightWall(distance: bestWallDist, point: Point2D(x: wallX, y: wallY))
+        }
+    }
+
     /// Traces the projectile path from `origin` with up to `maxBounces` wall reflections,
     /// stopping on the first bubble hit (unless `piercing == true`), ceiling hit, or exceeding `maxBounces`.
     /// When `bubbleKind` is provided for a non-piercing shot, predicts the exact landing hex cell
@@ -50,10 +146,11 @@ public enum Ballistics {
         piercing: Bool = false,
         bubbleKind: BubbleKind? = nil
     ) -> AimGuide {
-        let clamped = clampAngle(radians: angleRadians)
+        let vel = velocity(forAngleRadians: angleRadians)
+        let speed = hypot(vel.dx, vel.dy)
         var pos = origin
-        var dirX = cos(clamped)
-        let dirY = -sin(clamped)
+        var dirX = vel.dx / speed
+        let dirY = vel.dy / speed
         var points: [Point2D] = [origin]
         var bounces = 0
 
@@ -61,9 +158,6 @@ public enum Ballistics {
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
         let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
         let centers = piercing ? [] : grid.cells.keys.map { grid.center(for: $0) }
-
-        let stepDist = 0.08
-        let maxSteps = 1800
 
         func finish(hitPoint: Point2D?, hitBoardOrCeiling: Bool) -> AimGuide {
             if let hitPoint {
@@ -94,68 +188,50 @@ public enum Ballistics {
             )
         }
 
-        for _ in 0..<maxSteps {
-            var nextX = pos.x + dirX * stepDist
-            let nextY = pos.y + dirY * stepDist
-
-            // Check whether a ceiling hit happens before any wall hit on this step.
-            let ceilingFrac: Double? = (nextY <= ceilingStopY && nextY < pos.y)
-                ? max(0.0, min(1.0, (ceilingStopY - pos.y) / (nextY - pos.y)))
-                : nil
-            let leftWallFrac: Double? = (nextX <= minX && nextX < pos.x)
-                ? max(0.0, min(1.0, (minX - pos.x) / (nextX - pos.x)))
-                : nil
-            let rightWallFrac: Double? = (nextX >= maxX && nextX > pos.x)
-                ? max(0.0, min(1.0, (maxX - pos.x) / (nextX - pos.x)))
-                : nil
-            let wallFrac = leftWallFrac ?? rightWallFrac
-
-            if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
-                let hit = Point2D(x: pos.x + (nextX - pos.x) * cFrac, y: ceilingStopY)
-                return finish(hitPoint: hit, hitBoardOrCeiling: true)
+        let maxSegments = max(1, maxBounces + 2)
+        for _ in 0..<maxSegments {
+            guard let impact = nextSegmentImpact(
+                origin: pos,
+                dirX: dirX,
+                dirY: dirY,
+                minX: minX,
+                maxX: maxX,
+                ceilingStopY: ceilingStopY,
+                centers: centers,
+                piercing: piercing
+            ) else {
+                break
             }
 
-            var segmentOrigin = pos
-            if let wFrac = leftWallFrac {
-                let wallPoint = Point2D(x: minX, y: pos.y + (nextY - pos.y) * wFrac)
-                points.append(wallPoint)
+            switch impact {
+            case let .bubble(_, point), let .ceiling(_, point):
+                return finish(hitPoint: point, hitBoardOrCeiling: true)
+
+            case let .leftWall(_, point):
+                points.append(point)
                 if bounces >= maxBounces {
                     return finish(hitPoint: nil, hitBoardOrCeiling: false)
                 }
                 bounces += 1
+                pos = point
                 dirX = abs(dirX)
-                nextX = 2.0 * minX - nextX
-                segmentOrigin = wallPoint
-            } else if let wFrac = rightWallFrac {
-                let wallPoint = Point2D(x: maxX, y: pos.y + (nextY - pos.y) * wFrac)
-                points.append(wallPoint)
+
+            case let .rightWall(_, point):
+                points.append(point)
                 if bounces >= maxBounces {
                     return finish(hitPoint: nil, hitBoardOrCeiling: false)
                 }
                 bounces += 1
+                pos = point
                 dirX = -abs(dirX)
-                nextX = 2.0 * maxX - nextX
-                segmentOrigin = wallPoint
             }
-
-            if nextY <= ceilingStopY {
-                let denom = nextY - segmentOrigin.y
-                let frac = abs(denom) < 1e-12 ? 1.0 : max(0.0, min(1.0, (ceilingStopY - segmentOrigin.y) / denom))
-                let hit = Point2D(x: segmentOrigin.x + (nextX - segmentOrigin.x) * frac, y: ceilingStopY)
-                return finish(hitPoint: hit, hitBoardOrCeiling: true)
-            }
-
-            let candidate = Point2D(x: nextX, y: nextY)
-            if !piercing && centers.contains(where: { $0.distanceSquared(to: candidate) <= collisionDistanceSquared }) {
-                return finish(hitPoint: candidate, hitBoardOrCeiling: true)
-            }
-            pos = candidate
         }
 
         return finish(hitPoint: pos, hitBoardOrCeiling: false)
     }
 
-    /// Advances an active normal/special projectile across `dt` seconds using substeps to prevent tunneling.
+    /// Advances an active normal/special projectile across `dt` seconds using the exact analytic
+    /// swept-circle time-of-impact solver shared with `computeAimGuide`.
     /// Returns `true` when the projectile collides with the ceiling or an existing bubble.
     public static func stepProjectile(
         _ projectile: inout ActiveProjectile,
@@ -169,69 +245,91 @@ public enum Ballistics {
         let speed = hypot(projectile.velocity.dx, projectile.velocity.dy)
         guard speed > 1e-9 else { return false }
 
-        let totalDistance = speed * dt
-        let substeps = max(1, Int(ceil(totalDistance / maxSubstepDistance)))
-        let subDt = dt / Double(substeps)
+        var dirX = projectile.velocity.dx / speed
+        let dirY = projectile.velocity.dy / speed
+
+        let expectedPos = Point2D(
+            x: projectile.segmentOrigin.x + dirX * projectile.segmentTraveled,
+            y: projectile.segmentOrigin.y + dirY * projectile.segmentTraveled
+        )
+        if expectedPos.distanceSquared(to: projectile.position) > 1e-12 {
+            projectile.segmentOrigin = projectile.position
+            projectile.segmentTraveled = 0.0
+        }
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
         let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
         let centers = grid.cells.keys.map { grid.center(for: $0) }
 
-        for _ in 0..<substeps {
-            let prevX = projectile.position.x
-            let prevY = projectile.position.y
-            var nx = prevX + projectile.velocity.dx * subDt
-            let ny = prevY + projectile.velocity.dy * subDt
+        var remainingDistance = speed * dt
+        let maxSegmentsPerStep = 32
 
-            // Check whether ceiling hit occurs before wall reflection within this substep (matches computeAimGuide).
-            let ceilingFrac: Double? = (ny <= ceilingStopY && ny < prevY)
-                ? max(0.0, min(1.0, (ceilingStopY - prevY) / (ny - prevY)))
-                : nil
-            let leftWallFrac: Double? = (nx < minX && nx < prevX)
-                ? max(0.0, min(1.0, (minX - prevX) / (nx - prevX)))
-                : nil
-            let rightWallFrac: Double? = (nx > maxX && nx > prevX)
-                ? max(0.0, min(1.0, (maxX - prevX) / (nx - prevX)))
-                : nil
-            let wallFrac = leftWallFrac ?? rightWallFrac
-
-            if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
-                let hitX = max(minX, min(maxX, prevX + (nx - prevX) * cFrac))
-                projectile.position = Point2D(x: hitX, y: ceilingStopY)
-                return true
+        for _ in 0..<maxSegmentsPerStep {
+            guard let impact = nextSegmentImpact(
+                origin: projectile.segmentOrigin,
+                dirX: dirX,
+                dirY: dirY,
+                minX: minX,
+                maxX: maxX,
+                ceilingStopY: ceilingStopY,
+                centers: centers,
+                piercing: false
+            ) else {
+                projectile.segmentTraveled += remainingDistance
+                projectile.position = Point2D(
+                    x: projectile.segmentOrigin.x + dirX * projectile.segmentTraveled,
+                    y: projectile.segmentOrigin.y + dirY * projectile.segmentTraveled
+                )
+                return false
             }
 
-            if nx < minX {
-                nx = 2.0 * minX - nx
+            let distToImpact = max(0.0, impact.distance - projectile.segmentTraveled)
+            if remainingDistance < distToImpact {
+                projectile.segmentTraveled += remainingDistance
+                projectile.position = Point2D(
+                    x: max(minX, min(maxX, projectile.segmentOrigin.x + dirX * projectile.segmentTraveled)),
+                    y: max(ceilingStopY, projectile.segmentOrigin.y + dirY * projectile.segmentTraveled)
+                )
+                return false
+            }
+
+            remainingDistance -= distToImpact
+            switch impact {
+            case let .bubble(_, point), let .ceiling(_, point):
+                projectile.position = point
+                projectile.segmentTraveled = impact.distance
+                return true
+
+            case let .leftWall(_, point):
+                projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
                 projectile.velocity.dx = abs(projectile.velocity.dx)
+                dirX = projectile.velocity.dx / speed
+                projectile.segmentOrigin = point
+                projectile.segmentTraveled = 0.0
+                projectile.position = point
+
+            case let .rightWall(_, point):
                 projectile.bouncedOnLastStep = true
                 projectile.bouncedDuringFlight = true
-            } else if nx > maxX {
-                nx = 2.0 * maxX - nx
                 projectile.velocity.dx = -abs(projectile.velocity.dx)
-                projectile.bouncedOnLastStep = true
-                projectile.bouncedDuringFlight = true
+                dirX = projectile.velocity.dx / speed
+                projectile.segmentOrigin = point
+                projectile.segmentTraveled = 0.0
+                projectile.position = point
             }
 
-            if ny <= ceilingStopY {
-                projectile.position = Point2D(x: nx, y: ceilingStopY)
-                return true
+            if remainingDistance <= 1e-12 {
+                return false
             }
-
-            let nextPos = Point2D(x: nx, y: ny)
-            if centers.contains(where: { $0.distanceSquared(to: nextPos) <= collisionDistanceSquared }) {
-                projectile.position = nextPos
-                return true
-            }
-
-            projectile.position = nextPos
         }
 
         return false
     }
 
-    /// Advances a piercing Fireball projectile, collecting every bubble coord intersected along `dt`.
+    /// Advances a piercing Fireball projectile using analytic wall/ceiling reflections and exact
+    /// swept segment-vs-circle intersection, collecting every bubble coord intersected along `dt`.
     /// Returns `(hitCoords, reachedCeiling)`.
     public static func stepFireball(
         _ projectile: inout ActiveProjectile,
@@ -244,9 +342,17 @@ public enum Ballistics {
         let speed = hypot(projectile.velocity.dx, projectile.velocity.dy)
         guard speed > 1e-9 else { return ([], false) }
 
-        let totalDistance = speed * dt
-        let substeps = max(1, Int(ceil(totalDistance / maxSubstepDistance)))
-        let subDt = dt / Double(substeps)
+        var dirX = projectile.velocity.dx / speed
+        let dirY = projectile.velocity.dy / speed
+
+        let expectedPos = Point2D(
+            x: projectile.segmentOrigin.x + dirX * projectile.segmentTraveled,
+            y: projectile.segmentOrigin.y + dirY * projectile.segmentTraveled
+        )
+        if expectedPos.distanceSquared(to: projectile.position) > 1e-12 {
+            projectile.segmentOrigin = projectile.position
+            projectile.segmentTraveled = 0.0
+        }
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
@@ -255,57 +361,96 @@ public enum Ballistics {
         var hitSet = Set<HexCoord>()
         let cellEntries: [(coord: HexCoord, center: Point2D)] = grid.cells.keys.map { ($0, grid.center(for: $0)) }
 
-        for _ in 0..<substeps {
-            let prevX = projectile.position.x
-            let prevY = projectile.position.y
-            var nx = prevX + projectile.velocity.dx * subDt
-            let ny = prevY + projectile.velocity.dy * subDt
-
-            let ceilingFrac: Double? = (ny <= ceilingStopY && ny < prevY)
-                ? max(0.0, min(1.0, (ceilingStopY - prevY) / (ny - prevY)))
-                : nil
-            let leftWallFrac: Double? = (nx < minX && nx < prevX)
-                ? max(0.0, min(1.0, (minX - prevX) / (nx - prevX)))
-                : nil
-            let rightWallFrac: Double? = (nx > maxX && nx > prevX)
-                ? max(0.0, min(1.0, (maxX - prevX) / (nx - prevX)))
-                : nil
-            let wallFrac = leftWallFrac ?? rightWallFrac
-
-            if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
-                let hitX = max(minX, min(maxX, prevX + (nx - prevX) * cFrac))
-                let hitPos = Point2D(x: hitX, y: ceilingStopY)
-                for entry in cellEntries where !hitSet.contains(entry.coord) {
-                    if entry.center.distanceSquared(to: hitPos) <= fireballDistanceSquared {
-                        hitSet.insert(entry.coord)
-                    }
-                }
-                projectile.position = hitPos
-                return (hitSet.sorted(), true)
-            }
-
-            if nx < minX {
-                nx = 2.0 * minX - nx
-                projectile.velocity.dx = abs(projectile.velocity.dx)
-                projectile.bouncedOnLastStep = true
-                projectile.bouncedDuringFlight = true
-            } else if nx > maxX {
-                nx = 2.0 * maxX - nx
-                projectile.velocity.dx = -abs(projectile.velocity.dx)
-                projectile.bouncedOnLastStep = true
-                projectile.bouncedDuringFlight = true
-            }
-
-            let nextPos = Point2D(x: nx, y: max(ceilingStopY, ny))
+        func collectPierced(
+            segOrigin: Point2D,
+            unitX: Double,
+            unitY: Double,
+            tStart: Double,
+            tEnd: Double
+        ) {
+            let lo = min(tStart, tEnd)
+            let hi = max(tStart, tEnd)
             for entry in cellEntries where !hitSet.contains(entry.coord) {
-                if entry.center.distanceSquared(to: nextPos) <= fireballDistanceSquared {
+                let dx = entry.center.x - segOrigin.x
+                let dy = entry.center.y - segOrigin.y
+                let proj = max(lo, min(hi, dx * unitX + dy * unitY))
+                let closestX = segOrigin.x + unitX * proj
+                let closestY = segOrigin.y + unitY * proj
+                let diffX = entry.center.x - closestX
+                let diffY = entry.center.y - closestY
+                if diffX * diffX + diffY * diffY <= fireballDistanceSquared {
                     hitSet.insert(entry.coord)
                 }
             }
-            projectile.position = nextPos
+        }
 
-            if ny <= ceilingStopY {
+        var remainingDistance = speed * dt
+        let maxSegmentsPerStep = 32
+
+        for _ in 0..<maxSegmentsPerStep {
+            let tStart = projectile.segmentTraveled
+            guard let impact = nextSegmentImpact(
+                origin: projectile.segmentOrigin,
+                dirX: dirX,
+                dirY: dirY,
+                minX: minX,
+                maxX: maxX,
+                ceilingStopY: ceilingStopY,
+                centers: [],
+                piercing: true
+            ) else {
+                let tEnd = tStart + remainingDistance
+                collectPierced(segOrigin: projectile.segmentOrigin, unitX: dirX, unitY: dirY, tStart: tStart, tEnd: tEnd)
+                projectile.segmentTraveled = tEnd
+                projectile.position = Point2D(
+                    x: projectile.segmentOrigin.x + dirX * projectile.segmentTraveled,
+                    y: projectile.segmentOrigin.y + dirY * projectile.segmentTraveled
+                )
+                return (hitSet.sorted(), false)
+            }
+
+            let distToImpact = max(0.0, impact.distance - tStart)
+            if remainingDistance < distToImpact {
+                let tEnd = tStart + remainingDistance
+                collectPierced(segOrigin: projectile.segmentOrigin, unitX: dirX, unitY: dirY, tStart: tStart, tEnd: tEnd)
+                projectile.segmentTraveled = tEnd
+                projectile.position = Point2D(
+                    x: max(minX, min(maxX, projectile.segmentOrigin.x + dirX * projectile.segmentTraveled)),
+                    y: max(ceilingStopY, projectile.segmentOrigin.y + dirY * projectile.segmentTraveled)
+                )
+                return (hitSet.sorted(), false)
+            }
+
+            collectPierced(segOrigin: projectile.segmentOrigin, unitX: dirX, unitY: dirY, tStart: tStart, tEnd: impact.distance)
+            remainingDistance -= distToImpact
+
+            switch impact {
+            case let .ceiling(_, point), let .bubble(_, point):
+                projectile.position = point
+                projectile.segmentTraveled = impact.distance
                 return (hitSet.sorted(), true)
+
+            case let .leftWall(_, point):
+                projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
+                projectile.velocity.dx = abs(projectile.velocity.dx)
+                dirX = projectile.velocity.dx / speed
+                projectile.segmentOrigin = point
+                projectile.segmentTraveled = 0.0
+                projectile.position = point
+
+            case let .rightWall(_, point):
+                projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
+                projectile.velocity.dx = -abs(projectile.velocity.dx)
+                dirX = projectile.velocity.dx / speed
+                projectile.segmentOrigin = point
+                projectile.segmentTraveled = 0.0
+                projectile.position = point
+            }
+
+            if remainingDistance <= 1e-12 {
+                return (hitSet.sorted(), false)
             }
         }
 

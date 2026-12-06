@@ -326,6 +326,8 @@ public struct ActiveProjectile: Equatable, Sendable {
     public var bouncedDuringFlight: Bool
     public var piercedPlacements: [BubblePlacement]
     public var newlyPiercedThisStep: [BubblePlacement]
+    internal var segmentOrigin: Point2D
+    internal var segmentTraveled: Double
 
     public init(
         position: Point2D,
@@ -343,11 +345,14 @@ public struct ActiveProjectile: Equatable, Sendable {
         self.bouncedDuringFlight = bouncedDuringFlight
         self.piercedPlacements = piercedPlacements
         self.newlyPiercedThisStep = newlyPiercedThisStep
+        self.segmentOrigin = position
+        self.segmentTraveled = 0.0
     }
 }
 
 public struct ShotResolution: Equatable, Sendable {
     public let snappedCoord: HexCoord
+    public let didSnap: Bool
     public let snappedKind: BubbleKind
     public let snappedPosition: Point2D
     public let bombDetonated: Bool
@@ -370,6 +375,7 @@ public struct ShotResolution: Equatable, Sendable {
 
     public init(
         snappedCoord: HexCoord,
+        didSnap: Bool = true,
         snappedKind: BubbleKind,
         snappedPosition: Point2D,
         bombDetonated: Bool,
@@ -391,6 +397,7 @@ public struct ShotResolution: Equatable, Sendable {
         statusAfterShot: GameStatus
     ) {
         self.snappedCoord = snappedCoord
+        self.didSnap = didSnap
         self.snappedKind = snappedKind
         self.snappedPosition = snappedPosition
         self.bombDetonated = bombDetonated
@@ -455,12 +462,12 @@ public struct GamePreferences: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-        self.ambientEnabled = try c.decodeIfPresent(Bool.self, forKey: .ambientEnabled) ?? false
-        self.hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
-        self.colorblindMode = try c.decodeIfPresent(ColorblindSymbolMode.self, forKey: .colorblindMode) ?? .subtle
-        self.unlockAllStages = try c.decodeIfPresent(Bool.self, forKey: .unlockAllStages) ?? false
-        self.companionPerksEnabled = try c.decodeIfPresent(Bool.self, forKey: .companionPerksEnabled) ?? true
+        self.soundEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .soundEnabled)) ?? true
+        self.ambientEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .ambientEnabled)) ?? false
+        self.hapticsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? true
+        self.colorblindMode = (try? c.decodeIfPresent(ColorblindSymbolMode.self, forKey: .colorblindMode)) ?? .subtle
+        self.unlockAllStages = (try? c.decodeIfPresent(Bool.self, forKey: .unlockAllStages)) ?? false
+        self.companionPerksEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .companionPerksEnabled)) ?? true
     }
 
     public func encode() -> Data {
@@ -482,6 +489,14 @@ public struct StageRecord: Equatable, Codable, Sendable {
     public init(bestScore: Int, stars: Int) {
         self.bestScore = max(0, bestScore)
         self.stars = min(3, max(0, stars))
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rawScore = (try? c.decodeIfPresent(Int.self, forKey: .bestScore)) ?? 0
+        let rawStars = (try? c.decodeIfPresent(Int.self, forKey: .stars)) ?? 0
+        self.bestScore = max(0, rawScore)
+        self.stars = min(3, max(0, rawStars))
     }
 }
 
@@ -529,18 +544,18 @@ public struct PlayerStats: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.totalPops = max(0, try c.decodeIfPresent(Int.self, forKey: .totalPops) ?? 0)
-        self.totalDrops = max(0, try c.decodeIfPresent(Int.self, forKey: .totalDrops) ?? 0)
-        self.maxSingleDrop = max(0, try c.decodeIfPresent(Int.self, forKey: .maxSingleDrop) ?? 0)
-        self.totalBankShots = max(0, try c.decodeIfPresent(Int.self, forKey: .totalBankShots) ?? 0)
-        self.maxBankShotsInRun = max(0, try c.decodeIfPresent(Int.self, forKey: .maxBankShotsInRun) ?? 0)
-        self.totalIceCracked = max(0, try c.decodeIfPresent(Int.self, forKey: .totalIceCracked) ?? 0)
-        self.totalLightningRowsCleared = max(0, try c.decodeIfPresent(Int.self, forKey: .totalLightningRowsCleared) ?? 0)
-        self.maxLightningChain = max(0, try c.decodeIfPresent(Int.self, forKey: .maxLightningChain) ?? 0)
-        self.centerBucketHits = max(0, try c.decodeIfPresent(Int.self, forKey: .centerBucketHits) ?? 0)
-        self.totalFireballsUsed = max(0, try c.decodeIfPresent(Int.self, forKey: .totalFireballsUsed) ?? 0)
-        self.maxComboEver = max(0, try c.decodeIfPresent(Int.self, forKey: .maxComboEver) ?? 0)
-        self.totalShotsFired = max(0, try c.decodeIfPresent(Int.self, forKey: .totalShotsFired) ?? 0)
+        self.totalPops = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalPops)) ?? 0)
+        self.totalDrops = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalDrops)) ?? 0)
+        self.maxSingleDrop = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxSingleDrop)) ?? 0)
+        self.totalBankShots = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalBankShots)) ?? 0)
+        self.maxBankShotsInRun = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxBankShotsInRun)) ?? 0)
+        self.totalIceCracked = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalIceCracked)) ?? 0)
+        self.totalLightningRowsCleared = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalLightningRowsCleared)) ?? 0)
+        self.maxLightningChain = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxLightningChain)) ?? 0)
+        self.centerBucketHits = max(0, (try? c.decodeIfPresent(Int.self, forKey: .centerBucketHits)) ?? 0)
+        self.totalFireballsUsed = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalFireballsUsed)) ?? 0)
+        self.maxComboEver = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxComboEver)) ?? 0)
+        self.totalShotsFired = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalShotsFired)) ?? 0)
     }
 }
 
@@ -579,7 +594,7 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         self.stageRecords = stageRecords
         self.endlessHighScore = max(0, endlessHighScore)
         self.lastEndlessSeed = lastEndlessSeed
-        self.dailyBestScores = dailyBestScores
+        self.dailyBestScores = dailyBestScores.mapValues { max(0, $0) }
         self.dailyStreak = max(0, dailyStreak)
         self.lastCompletedDailyKey = lastCompletedDailyKey
         self.unlockedDailyFactIds = Set(unlockedDailyFactIds.filter { $0 >= 1 && $0 <= 30 })
@@ -589,23 +604,92 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         self.seenMechanicTips = seenMechanicTips
     }
 
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) {
+            self.stringValue = stringValue
+            self.intValue = Int(stringValue)
+        }
+        init?(intValue: Int) {
+            self.stringValue = String(intValue)
+            self.intValue = intValue
+        }
+    }
+
+    private struct SkipValue: Decodable {}
+
+    private static func decodeLenientArray<T: Decodable, K: CodingKey>(
+        _ type: T.Type,
+        from container: KeyedDecodingContainer<K>,
+        forKey key: K
+    ) -> [T] {
+        if let direct = try? container.decodeIfPresent([T].self, forKey: key) {
+            return direct
+        }
+        guard var unkeyed = try? container.nestedUnkeyedContainer(forKey: key) else {
+            return []
+        }
+        var results: [T] = []
+        while !unkeyed.isAtEnd {
+            if let value = try? unkeyed.decode(T.self) {
+                results.append(value)
+            } else {
+                _ = try? unkeyed.decode(SkipValue.self)
+            }
+        }
+        return results
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let rawStage = try c.decodeIfPresent(Int.self, forKey: .highestUnlockedStage) ?? 1
+        let rawStage = (try? c.decodeIfPresent(Int.self, forKey: .highestUnlockedStage)) ?? 1
         self.highestUnlockedStage = max(1, min(30, rawStage))
-        self.stageRecords = try c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords) ?? [:]
-        self.endlessHighScore = max(0, try c.decodeIfPresent(Int.self, forKey: .endlessHighScore) ?? 0)
-        self.lastEndlessSeed = try c.decodeIfPresent(UInt64.self, forKey: .lastEndlessSeed) ?? Self.defaultEndlessSeed
-        self.dailyBestScores = try c.decodeIfPresent([String: Int].self, forKey: .dailyBestScores) ?? [:]
-        self.dailyStreak = max(0, try c.decodeIfPresent(Int.self, forKey: .dailyStreak) ?? 0)
-        self.lastCompletedDailyKey = try c.decodeIfPresent(String.self, forKey: .lastCompletedDailyKey)
-        let rawDailyFacts = try c.decodeIfPresent(Set<Int>.self, forKey: .unlockedDailyFactIds) ?? []
+
+        if let recordsContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .stageRecords) {
+            var decodedRecords: [Int: StageRecord] = [:]
+            for key in recordsContainer.allKeys {
+                if let stageId = Int(key.stringValue),
+                   let record = try? recordsContainer.decode(StageRecord.self, forKey: key) {
+                    decodedRecords[stageId] = record
+                }
+            }
+            self.stageRecords = decodedRecords
+        } else {
+            self.stageRecords = (try? c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords)) ?? [:]
+        }
+
+        self.endlessHighScore = max(0, (try? c.decodeIfPresent(Int.self, forKey: .endlessHighScore)) ?? 0)
+        self.lastEndlessSeed = (try? c.decodeIfPresent(UInt64.self, forKey: .lastEndlessSeed)) ?? Self.defaultEndlessSeed
+
+        if let dailyContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .dailyBestScores) {
+            var decodedDaily: [String: Int] = [:]
+            for key in dailyContainer.allKeys {
+                if let score = try? dailyContainer.decode(Int.self, forKey: key) {
+                    decodedDaily[key.stringValue] = max(0, score)
+                }
+            }
+            self.dailyBestScores = decodedDaily
+        } else {
+            let rawDaily = (try? c.decodeIfPresent([String: Int].self, forKey: .dailyBestScores)) ?? [:]
+            self.dailyBestScores = rawDaily.mapValues { max(0, $0) }
+        }
+
+        self.dailyStreak = max(0, (try? c.decodeIfPresent(Int.self, forKey: .dailyStreak)) ?? 0)
+        self.lastCompletedDailyKey = (try? c.decodeIfPresent(String.self, forKey: .lastCompletedDailyKey))
+
+        let rawDailyFacts = Self.decodeLenientArray(Int.self, from: c, forKey: .unlockedDailyFactIds)
         self.unlockedDailyFactIds = Set(rawDailyFacts.filter { $0 >= 1 && $0 <= 30 })
-        self.stats = try c.decodeIfPresent(PlayerStats.self, forKey: .stats) ?? PlayerStats()
-        let rawAnimals = try c.decodeIfPresent(Set<String>.self, forKey: .unlockedAnimalIds) ?? []
-        self.unlockedAnimalIds = rawAnimals.union(SanctuaryCatalog.starterIds)
-        self.selectedCompanionId = try c.decodeIfPresent(String.self, forKey: .selectedCompanionId)
-        self.seenMechanicTips = try c.decodeIfPresent(Set<MechanicTip>.self, forKey: .seenMechanicTips) ?? []
+
+        self.stats = (try? c.decodeIfPresent(PlayerStats.self, forKey: .stats)) ?? PlayerStats()
+
+        let rawAnimals = Self.decodeLenientArray(String.self, from: c, forKey: .unlockedAnimalIds)
+        self.unlockedAnimalIds = Set(rawAnimals).union(SanctuaryCatalog.starterIds)
+
+        self.selectedCompanionId = (try? c.decodeIfPresent(String.self, forKey: .selectedCompanionId))
+
+        let rawTipNames = Self.decodeLenientArray(String.self, from: c, forKey: .seenMechanicTips)
+        self.seenMechanicTips = Set(rawTipNames.compactMap(MechanicTip.init(rawValue:)))
     }
 
     public mutating func markTipSeen(_ tip: MechanicTip) {
@@ -702,8 +786,14 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         dailyBestScores[dateKey] = max(dailyBestScores[dateKey] ?? 0, clamped)
         unlockedDailyFactIds.insert(AnimalFactCatalog.dailyFact(forDateKey: dateKey).stageId)
         if let last = lastCompletedDailyKey {
-            // Protect streak against duplicate completions or out-of-order / clock-rolled-back dates.
-            if last >= dateKey {
+            if last == dateKey {
+                // Same-day replay keeps existing streak intact without double-counting.
+                return
+            }
+            if last > dateKey {
+                // Future-dated completion / clock rollback: reset cleanly instead of freezing streak progress.
+                dailyStreak = 1
+                lastCompletedDailyKey = dateKey
                 return
             }
             if let prev = DailyChallenge.previousDateKey(before: dateKey), last == prev {

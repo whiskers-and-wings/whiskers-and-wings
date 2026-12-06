@@ -4,18 +4,61 @@ import WhiskersCore
 #endif
 
 struct GameScreenView: View {
+    private enum PendingDestructiveAction: Equatable {
+        case restart
+        case leaveToHome
+    }
+
     @ObservedObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isBoardFocused: Bool
     @FocusState private var isModalFocused: Bool
+    @State private var pendingAction: PendingDestructiveAction?
+
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
+    private var highlightText: Color {
+        BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
+    }
 
     private var hasModal: Bool {
-        appState.isPaused || appState.engine.status == .won || appState.engine.status == .lost
+        appState.isPaused
+            || appState.engine.status == .won
+            || appState.engine.status == .lost
+            || pendingAction != nil
+    }
+
+    private var shouldConfirmLeavingRun: Bool {
+        (appState.engine.status == .ready || appState.engine.status == .firing)
+            && appState.engine.shotsFired >= 1
+    }
+
+    private func requestRestart() {
+        if shouldConfirmLeavingRun {
+            appState.cancelAimDrag()
+            pendingAction = .restart
+        } else {
+            appState.restartCurrentGame()
+        }
+    }
+
+    private func requestLeaveHome() {
+        if shouldConfirmLeavingRun {
+            appState.cancelAimDrag()
+            pendingAction = .leaveToHome
+        } else {
+            appState.isPaused = false
+            appState.screen = .home
+        }
     }
 
     var body: some View {
         GeometryReader { geo in
-            let isWideTabletop = geo.size.width >= 760
+            let isWideTabletop = geo.size.width >= 760 && geo.size.width > geo.size.height
             ZStack {
                 if isWideTabletop {
                     HStack(spacing: 16) {
@@ -24,11 +67,14 @@ struct GameScreenView: View {
 
                         VStack(spacing: 6) {
                             hudBar
-                            if let tip = appState.activeMechanicTip {
-                                mechanicTipBanner(tip: tip)
-                            }
                             BubbleCanvasView(appState: appState)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .overlay(alignment: .top) {
+                                    if let tip = appState.activeMechanicTip {
+                                        mechanicTipBanner(tip: tip)
+                                            .padding(.top, 6)
+                                    }
+                                }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -45,11 +91,14 @@ struct GameScreenView: View {
                         if let stage = appState.engine.stageDefinition {
                             starEfficiencyBar(stage: stage)
                         }
-                        if let tip = appState.activeMechanicTip {
-                            mechanicTipBanner(tip: tip)
-                        }
                         BubbleCanvasView(appState: appState)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .overlay(alignment: .top) {
+                                if let tip = appState.activeMechanicTip {
+                                    mechanicTipBanner(tip: tip)
+                                        .padding(.top, 6)
+                                }
+                            }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -65,6 +114,7 @@ struct GameScreenView: View {
                     }
                     .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
+                    .transaction { if reduceMotion { $0.animation = nil } }
                 }
 
                 if appState.isPaused && appState.engine.status != .won && appState.engine.status != .lost {
@@ -84,8 +134,41 @@ struct GameScreenView: View {
             isModalFocused = hasModal
         }
         .onChange(of: hasModal) { _, modalOpen in
+            if modalOpen {
+                appState.cancelAimDrag()
+            }
             isBoardFocused = !modalOpen
             isModalFocused = modalOpen
+        }
+        .alert(
+            pendingAction == .restart ? "Restart Run?" : "Leave Game?",
+            isPresented: Binding(
+                get: { pendingAction != nil },
+                set: { if !$0 { pendingAction = nil } }
+            )
+        ) {
+            Button(pendingAction == .restart ? "Restart" : "Leave", role: .destructive) {
+                let action = pendingAction
+                pendingAction = nil
+                switch action {
+                case .restart:
+                    appState.restartCurrentGame()
+                case .leaveToHome:
+                    appState.isPaused = false
+                    appState.screen = .home
+                case nil:
+                    break
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingAction = nil
+            }
+        } message: {
+            Text(
+                pendingAction == .restart
+                    ? "Your current progress in this stage will be reset."
+                    : "Return to Home? Your current in-progress run will not be saved."
+            )
         }
         .onKeyPress(keys: [.leftArrow]) { press in
             guard !hasModal else { return .ignored }
@@ -128,22 +211,27 @@ struct GameScreenView: View {
             return .handled
         }
         .onKeyPress(.escape) {
+            if pendingAction != nil {
+                pendingAction = nil
+                return .handled
+            }
             if appState.engine.status == .ready || appState.engine.status == .firing {
-                appState.isPaused.toggle()
+                appState.togglePause()
                 return .handled
             }
             return .ignored
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "pP")) { _ in
+            guard pendingAction == nil else { return .ignored }
             if appState.engine.status == .ready || appState.engine.status == .firing {
-                appState.isPaused.toggle()
+                appState.togglePause()
                 return .handled
             }
             return .ignored
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "rR")) { _ in
             guard !hasModal else { return .ignored }
-            appState.restartCurrentGame()
+            requestRestart()
             return .handled
         }
     }
@@ -151,8 +239,7 @@ struct GameScreenView: View {
     private var hudBar: some View {
         HStack(spacing: 10) {
             Button {
-                appState.isPaused = false
-                appState.screen = .home
+                requestLeaveHome()
             } label: {
                 Image(systemName: "house.fill")
                     .font(.body.weight(.semibold))
@@ -165,11 +252,13 @@ struct GameScreenView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(modeTitle)
                     .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(pressureSubtitle)
                     .font(.caption)
-                    .foregroundStyle(isPressureUrgent ? Color.orange : .secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(isPressureUrgent ? highlightText : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
@@ -184,7 +273,7 @@ struct GameScreenView: View {
             .accessibilityElement(children: .combine)
 
             Button {
-                appState.isPaused.toggle()
+                appState.togglePause()
             } label: {
                 Image(systemName: appState.isPaused ? "play.fill" : "pause.fill")
                     .font(.body.weight(.semibold))
@@ -203,14 +292,14 @@ struct GameScreenView: View {
         let shots = appState.engine.shotsFired
         let maxGaugeShots = max(1, stage.parShots + 8)
         let remainingFraction = max(0.08, min(1.0, 1.0 - Double(shots) / Double(maxGaugeShots)))
-        let accent = BubblePalette.worldAccent(for: stage.world)
+        let accent = BubblePalette.worldTextAccent(for: stage.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
 
         return HStack(spacing: 10) {
             HStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { idx in
                     Image(systemName: idx < projected ? "star.fill" : "star")
                         .font(.caption2)
-                        .foregroundStyle(idx < projected ? Color.orange : Color.secondary.opacity(0.35))
+                        .foregroundStyle(idx < projected ? highlightText : Color.secondary.opacity(0.45))
                 }
             }
 
@@ -219,7 +308,7 @@ struct GameScreenView: View {
                     Capsule()
                         .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
                     Capsule()
-                        .fill(projected == 3 ? Color.orange : (projected == 2 ? accent : Color.secondary))
+                        .fill(projected == 3 ? highlightText : (projected == 2 ? accent : Color.secondary))
                         .frame(width: geo.size.width * remainingFraction)
                 }
             }
@@ -283,6 +372,7 @@ struct GameScreenView: View {
     private var leftTabletopWing: some View {
         let companion = appState.activeCompanion
         let accent = BubblePalette.worldAccent(for: companion.world)
+        let textAccent = BubblePalette.worldTextAccent(for: companion.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages)
 
         return ScrollView {
@@ -304,7 +394,7 @@ struct GameScreenView: View {
                         .font(.system(.title3, design: .serif, weight: .bold))
                     Text(companion.species)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(textAccent)
                     Text(companion.latinName)
                         .font(.caption2.italic())
                         .foregroundStyle(.secondary)
@@ -319,7 +409,7 @@ struct GameScreenView: View {
                 if appState.preferences.companionPerksEnabled {
                     Text("\(companion.trait.title) · \(companion.trait.shortBadge)")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(textAccent)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(accent.opacity(0.14), in: Capsule())
@@ -328,7 +418,7 @@ struct GameScreenView: View {
             .padding(16)
             .frame(maxWidth: .infinity)
             .background(noteSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(accent.opacity(0.28), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(accent.opacity(increaseContrast ? 0.72 : 0.28), lineWidth: increaseContrast ? 1.5 : 1))
 
             // Live Sanctuary Unlock Quest Tracker
             if let nextVisitor {
@@ -336,8 +426,8 @@ struct GameScreenView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("SANCTUARY QUEST")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(accent)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(textAccent)
                         Spacer()
                         Text("\(prog.current)/\(prog.target)")
                             .font(.caption2.weight(.bold).monospacedDigit())
@@ -347,7 +437,7 @@ struct GameScreenView: View {
                         .font(.caption.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                     ProgressView(value: Double(prog.current), total: Double(max(1, prog.target)))
-                        .tint(accent)
+                        .tint(textAccent)
                     Text("Invites a new \(nextVisitor.world.animalSingularName.lowercased()) visitor")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -363,13 +453,14 @@ struct GameScreenView: View {
 
     private var rightTabletopWing: some View {
         let accent = BubblePalette.worldAccent(for: appState.engine.worldTheme)
+        let textAccent = BubblePalette.worldTextAccent(for: appState.engine.worldTheme, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return ScrollView {
             VStack(spacing: 14) {
             // Stage Objective & Par Efficiency Card
             VStack(alignment: .leading, spacing: 10) {
                 Text("STAGE GOAL")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(accent)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(textAccent)
                 Text(appState.engine.objectiveSummary)
                     .font(.system(.headline, design: .serif, weight: .bold))
                 if let stage = appState.engine.stageDefinition {
@@ -398,12 +489,12 @@ struct GameScreenView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(noteSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(accent.opacity(0.28), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(accent.opacity(increaseContrast ? 0.72 : 0.28), lineWidth: increaseContrast ? 1.5 : 1))
 
             // Quiet Tabletop Controls Card
             VStack(alignment: .leading, spacing: 6) {
                 Text("CONTROLS")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                 Text("Drag or ←/→ to aim (Shift for 1° fine aim)")
                 Text("Release or Return to shoot · Space to swap")
@@ -421,10 +512,12 @@ struct GameScreenView: View {
 
     private func mechanicTipBanner(tip: MechanicTip) -> some View {
         let accent = BubblePalette.worldAccent(for: appState.engine.worldTheme)
+        let textAccent = BubblePalette.worldTextAccent(for: appState.engine.worldTheme, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return HStack(spacing: 10) {
             Image(systemName: "lightbulb.fill")
                 .font(.subheadline)
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(highlightText)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tip.title)
                     .font(.caption.weight(.bold))
@@ -442,18 +535,19 @@ struct GameScreenView: View {
                     .padding(.horizontal, 12)
                     .frame(minWidth: 44, minHeight: 44)
                     .background(accent.opacity(0.16), in: Capsule())
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(floatingBannerSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(accent.opacity(0.35), lineWidth: 1)
+                .stroke(accent.opacity(increaseContrast ? 0.78 : 0.42), lineWidth: increaseContrast ? 1.5 : 1)
         )
-        .padding(.horizontal, 6)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.38 : 0.16), radius: 8, y: 3)
+        .padding(.horizontal, 10)
     }
 
     private var pauseOverlay: some View {
@@ -463,40 +557,47 @@ struct GameScreenView: View {
             appState.progress.isFactUnlocked(stageId: $0.stageId, unlockAll: appState.preferences.unlockAllStages)
         }
 
-        return modalCard(title: "Paused") {
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    AnimalPortraitView(animal: companion, mood: .idle, size: 52)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(companion.name) · \(world.title)")
-                            .font(.subheadline.weight(.bold))
-                        if let note = discoveredInWorld {
-                            Text(note.title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        } else {
-                            Text("Clear a stage to unlock a naturalist field note!")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
+        let bodyContent = VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                AnimalPortraitView(animal: companion, mood: .idle, size: 52)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(companion.name) · \(world.title)")
+                        .font(.subheadline.weight(.bold))
+                    if let note = discoveredInWorld {
+                        Text(note.title)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Clear a stage to unlock a naturalist field note!")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 0)
                 }
-                .padding(10)
-                .background(noteSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(noteSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                VStack(spacing: 10) {
-                    actionButton("Resume", prominent: true) { appState.isPaused = false }
-                    actionButton("Restart", prominent: false) { appState.restartCurrentGame() }
-                    if case .endless = appState.engine.mode {
-                        actionButton("New Seed", prominent: false) { appState.rollNewEndlessSeed() }
-                    }
-                    actionButton("Home", prominent: false) {
-                        appState.isPaused = false
-                        appState.screen = .home
-                    }
+            VStack(spacing: 10) {
+                actionButton("Resume", prominent: true) { appState.isPaused = false }
+                actionButton("Restart", prominent: false) { appState.restartCurrentGame() }
+                if case .endless = appState.engine.mode {
+                    actionButton("New Seed", prominent: false) { appState.rollNewEndlessSeed() }
+                }
+                actionButton("Home", prominent: false) {
+                    appState.isPaused = false
+                    appState.screen = .home
+                }
+            }
+        }
+
+        return modalCard(title: "Paused") {
+            ViewThatFits(in: .vertical) {
+                bodyContent
+                ScrollView {
+                    bodyContent
                 }
             }
         }
@@ -515,7 +616,7 @@ struct GameScreenView: View {
                         ForEach(0..<3, id: \.self) { index in
                             Image(systemName: index < stars ? "star.fill" : "star")
                                 .font(.title)
-                                .foregroundStyle(index < stars ? Color.orange : Color.secondary.opacity(0.35))
+                                .foregroundStyle(index < stars ? highlightText : Color.secondary.opacity(0.45))
                         }
                     }
                     .accessibilityElement(children: .ignore)
@@ -529,7 +630,7 @@ struct GameScreenView: View {
                         let streak = appState.progress.activeDailyStreak(asOf: DailyChallenge.todayDateKey())
                         Text("Daily Streak: \(streak) day\(streak == 1 ? "" : "s")")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(highlightText)
                     }
 
                     if !appState.lastUnlockedAnimals.isEmpty {
@@ -584,13 +685,14 @@ struct GameScreenView: View {
 
     private func sanctuaryUnlockToast(animal: SanctuaryAnimal) -> some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
+        let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return HStack(spacing: 10) {
             AnimalPortraitView(animal: animal, mood: .victory, size: 38)
                 .overlay(Circle().stroke(accent, lineWidth: 1.6))
             VStack(alignment: .leading, spacing: 1) {
                 Text("SANCTUARY VISITOR ARRIVED!")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(accent)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(textAccent)
                 Text("\(animal.name) the \(animal.species)")
                     .font(.subheadline.weight(.bold))
             }
@@ -598,7 +700,7 @@ struct GameScreenView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(accent.opacity(0.5), lineWidth: 1.2))
+        .overlay(Capsule().stroke(accent.opacity(increaseContrast ? 0.80 : 0.50), lineWidth: increaseContrast ? 1.6 : 1.2))
         .shadow(radius: 8)
     }
 
@@ -606,11 +708,11 @@ struct GameScreenView: View {
         let accent = BubblePalette.worldAccent(for: animal.world)
         return HStack(spacing: 12) {
             AnimalPortraitView(animal: animal, mood: .victory, size: 52)
-                .overlay(Circle().stroke(Color.orange, lineWidth: 2))
+                .overlay(Circle().stroke(highlightText, lineWidth: 2))
             VStack(alignment: .leading, spacing: 2) {
                 Text("NEW SANCTUARY VISITOR!")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(highlightText)
                 Text("\(animal.name) · \(animal.species)")
                     .font(.subheadline.weight(.bold))
                 Text("Trait: \(animal.trait.title) (\(animal.trait.shortBadge))")
@@ -624,18 +726,18 @@ struct GameScreenView: View {
         .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(accent.opacity(0.45), lineWidth: 1.2)
+                .stroke(accent.opacity(increaseContrast ? 0.78 : 0.45), lineWidth: increaseContrast ? 1.6 : 1.2)
         )
     }
 
     private func nextVisitorGoalCard(animal: SanctuaryAnimal) -> some View {
-        let accent = BubblePalette.worldAccent(for: animal.world)
+        let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let prog = animal.unlockGoal.progress(for: appState.progress)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("NEXT SANCTUARY VISITOR")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
                 Spacer()
                 Text("\(prog.current)/\(prog.target)")
                     .font(.caption2.weight(.semibold).monospacedDigit())
@@ -645,7 +747,7 @@ struct GameScreenView: View {
                 .font(.caption)
                 .foregroundStyle(.primary)
             ProgressView(value: Double(prog.current), total: Double(max(1, prog.target)))
-                .tint(accent)
+                .tint(textAccent)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -654,13 +756,14 @@ struct GameScreenView: View {
 
     private func factSpecimenCard(fact: AnimalFact) -> some View {
         let accent = BubblePalette.worldAccent(for: fact.world)
+        let textAccent = BubblePalette.worldTextAccent(for: fact.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 CompanionPortraitView(world: fact.world, mood: .victory, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("FIELD NOTE DISCOVERED")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(textAccent)
                     Text(fact.title)
                         .font(.subheadline.weight(.bold))
                     Text("\(fact.world.animalSingularName) · \(fact.latinName)")
@@ -678,27 +781,34 @@ struct GameScreenView: View {
         .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(accent.opacity(0.35), lineWidth: 1)
+                .stroke(accent.opacity(increaseContrast ? 0.72 : 0.35), lineWidth: increaseContrast ? 1.5 : 1)
         )
         .accessibilityElement(children: .combine)
     }
 
     private var lossOverlay: some View {
         let outOfShots = appState.engine.remainingShotBudget == 0 && !appState.engine.grid.hasReachedDangerLine()
+        let bodyContent = VStack(spacing: 14) {
+            AnimalPortraitView(animal: appState.activeCompanion, mood: .danger, size: 64)
+            Text("Score \(appState.engine.score) · Popped \(appState.engine.poppedCount)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            VStack(spacing: 10) {
+                actionButton("Try Again", prominent: true) { appState.restartCurrentGame() }
+                if case .endless = appState.engine.mode {
+                    actionButton("New Endless Seed", prominent: false) { appState.rollNewEndlessSeed() }
+                } else if case .puzzle = appState.engine.mode {
+                    actionButton("Worlds & Stages", prominent: false) { appState.screen = .worldSelect }
+                }
+                actionButton("Home", prominent: false) { appState.screen = .home }
+            }
+        }
+
         return modalCard(title: outOfShots ? "Out of Shots" : "Board Full") {
-            VStack(spacing: 14) {
-                AnimalPortraitView(animal: appState.activeCompanion, mood: .danger, size: 64)
-                Text("Score \(appState.engine.score) · Popped \(appState.engine.poppedCount)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                VStack(spacing: 10) {
-                    actionButton("Try Again", prominent: true) { appState.restartCurrentGame() }
-                    if case .endless = appState.engine.mode {
-                        actionButton("New Endless Seed", prominent: false) { appState.rollNewEndlessSeed() }
-                    } else if case .puzzle = appState.engine.mode {
-                        actionButton("Worlds & Stages", prominent: false) { appState.screen = .worldSelect }
-                    }
-                    actionButton("Home", prominent: false) { appState.screen = .home }
+            ViewThatFits(in: .vertical) {
+                bodyContent
+                ScrollView {
+                    bodyContent
                 }
             }
         }
@@ -725,15 +835,17 @@ struct GameScreenView: View {
     }
 
     private func actionButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-        let accent = BubblePalette.worldAccent(for: appState.engine.worldTheme)
+        let buttonFill = BubblePalette.worldButtonFill(for: appState.engine.worldTheme, increaseContrast: increaseContrast)
         return Button(action: action) {
             Text(title)
                 .font(.headline)
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 12)
                 .background(
                     prominent
-                        ? accent
+                        ? buttonFill
                         : (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08)),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
@@ -748,5 +860,11 @@ struct GameScreenView: View {
 
     private var noteSurface: Color {
         colorScheme == .dark ? Color.white.opacity(0.08) : Color(red: 0.98, green: 0.95, blue: 0.88).opacity(0.92)
+    }
+
+    private var floatingBannerSurface: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.14, blue: 0.15).opacity(0.96)
+            : Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.97)
     }
 }

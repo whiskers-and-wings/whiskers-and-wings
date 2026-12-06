@@ -279,7 +279,7 @@ public enum StageCatalog {
                 id: 11, world: .sunlitCatLoft, name: "Sunny Windowsill",
                 shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.10, parShots: 23,
                 rows: [
-                    "RRPP###PPRR",
+                    "RRPPYYYPPRR",
                     "RPP.....PP",
                     "BBGG###GGBB",
                     "BGG.....GB",
@@ -440,7 +440,7 @@ public enum StageCatalog {
                 id: 20, world: .sunlitCatLoft, name: "Purr Palace",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.13, parShots: 28,
                 rows: [
-                    "OO#######OO",
+                    "OOBBYYYBBOO",
                     "OPRRRRRRPO",
                     "BBPP#*#PPBB",
                     "BGGy*yyGGB",
@@ -518,7 +518,7 @@ public enum StageCatalog {
                 id: 24, world: .songbirdCanopy, name: "Meadow Song",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.13, parShots: 29,
                 rows: [
-                    "R#B#G#Y#P#O",
+                    "RRBBGGYYPPO",
                     "PRBGYOPRBG",
                     "O#P#*#B#G#Y",
                     "GYOPRBGYOP",
@@ -537,7 +537,7 @@ public enum StageCatalog {
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.14, parShots: 29,
                 objective: .shotLimit(maxShots: 38),
                 rows: [
-                    "OO#######OO",
+                    "OOGGYYYGGOO",
                     "O#PPPPPP#O",
                     "RR#BB*BB#RR",
                     "RGGyyyyGGR",
@@ -629,7 +629,7 @@ public enum StageCatalog {
                 id: 30, world: .songbirdCanopy, name: "Grand Aviary",
                 shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.16, parShots: 32,
                 rows: [
-                    "R#B###G###Y",
+                    "RPBBOOGGPYY",
                     "RPBOOGYRPB",
                     "O#P#*#R#*#B",
                     "GyyPPbbGyy",

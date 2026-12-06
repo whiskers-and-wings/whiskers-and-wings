@@ -1,0 +1,136 @@
+#!/bin/bash
+# Build, verify, and optionally upload an iOS TestFlight archive under the external build root.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+upload=0
+if [ "${1:-}" = "--upload" ]; then
+    upload=1
+    shift
+fi
+
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+    echo 'Usage: bash archive-testflight.sh [--upload] TEAM_ID BUNDLE_ID [BUILD_NUMBER]' >&2
+    echo 'Example: bash archive-testflight.sh --upload X38SUZR7FP com.stevenhay.whiskersandwings 1' >&2
+    exit 2
+fi
+
+team_id="$1"
+bundle_id="$2"
+build_number="${3-1}"
+
+if [[ ! "$build_number" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+    echo "FAIL: Invalid BUILD_NUMBER '$build_number' (expected 1-3 dot-separated numeric components, e.g. 1 or 1.2.3)" >&2
+    exit 2
+fi
+
+build_root="$HOME/Library/Developer/Projects/WhiskersAndWings/Build/TestFlight"
+derived="$build_root/DerivedData"
+archive="$build_root/WhiskersAndWings-b${build_number}.xcarchive"
+export_dir="$build_root/Export-b${build_number}"
+export_plist="$build_root/ExportOptions-b${build_number}.plist"
+
+mkdir -p "$build_root" "$derived"
+rm -rf "$archive" "$export_dir"
+
+python3 generate_project.py \
+    --team-id "$team_id" \
+    --bundle-id "$bundle_id" \
+    --build-number "$build_number"
+
+xcodebuild \
+    -project WhiskersAndWings.xcodeproj \
+    -scheme WhiskersAndWings \
+    -configuration Release \
+    -sdk iphoneos \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "$derived" \
+    -archivePath "$archive" \
+    -allowProvisioningUpdates \
+    "DEVELOPMENT_TEAM=$team_id" \
+    "WHISKERS_APP_BUNDLE_IDENTIFIER=$bundle_id" \
+    "CURRENT_PROJECT_VERSION=$build_number" \
+    archive 2>&1 | tee "$build_root/archive-b${build_number}.log"
+
+app_bundle="$archive/Products/Applications/WhiskersAndWings.app"
+python3 Tests/check_signing.py "$app_bundle"
+
+archived_info="$app_bundle/Info.plist"
+if [ ! -f "$archived_info" ]; then
+    echo "FAIL: Missing Info.plist in archived app bundle" >&2
+    exit 1
+fi
+
+actual_bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$archived_info")
+actual_build_number=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$archived_info")
+if [ "$actual_bundle_id" != "$bundle_id" ]; then
+    echo "FAIL: Archived CFBundleIdentifier '$actual_bundle_id' does not match expected '$bundle_id'" >&2
+    exit 1
+fi
+if [ "$actual_build_number" != "$build_number" ]; then
+    echo "FAIL: Archived CFBundleVersion '$actual_build_number' does not match expected '$build_number'" >&2
+    exit 1
+fi
+
+if [ ! -f "$app_bundle/PrivacyInfo.xcprivacy" ]; then
+    echo "FAIL: Missing PrivacyInfo.xcprivacy in archived app bundle" >&2
+    exit 1
+fi
+
+art_count=$(find "$app_bundle" -maxdepth 2 -name 'companion-*.png' | wc -l | tr -d ' ')
+if [ "$art_count" -lt 18 ]; then
+    echo "FAIL: Expected 18 bundled companion PNGs, found $art_count" >&2
+    exit 1
+fi
+
+organizer_day="$HOME/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)"
+organizer_archive="$organizer_day/WhiskersAndWings b${build_number} $(date +%H.%M.%S).xcarchive"
+mkdir -p "$organizer_day"
+ditto "$archive" "$organizer_archive"
+
+echo "Archived: $archive"
+echo "Xcode Organizer copy: $organizer_archive"
+
+if [ "$upload" -eq 0 ]; then
+    echo "Next: re-run with --upload to push to App Store Connect / TestFlight, or open Xcode Organizer."
+    exit 0
+fi
+
+cat > "$export_plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>upload</string>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>teamID</key>
+	<string>${team_id}</string>
+	<key>uploadSymbols</key>
+	<true/>
+</dict>
+</plist>
+EOF
+
+auth_args=()
+if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    auth_args=(
+        -authenticationKeyPath "$ASC_KEY_PATH"
+        -authenticationKeyID "$ASC_KEY_ID"
+        -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
+fi
+
+# Pin PATH to system binaries so /usr/bin/rsync does not spawn a non-Apple rsync from Nix/Homebrew during IPA packaging.
+PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild \
+    -exportArchive \
+    -archivePath "$archive" \
+    -exportOptionsPlist "$export_plist" \
+    -exportPath "$export_dir" \
+    -allowProvisioningUpdates \
+    ${auth_args[@]+"${auth_args[@]}"} 2>&1 | tee "$build_root/upload-b${build_number}.log"
+
+echo "Uploaded build $build_number ($bundle_id) to App Store Connect / TestFlight."

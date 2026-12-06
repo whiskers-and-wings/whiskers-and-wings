@@ -27,6 +27,7 @@ enum ArtAssets {
            let img = loadImage(at: url) {
             return img
         }
+        #if DEBUG
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         for rel in ["Resources/Art/\(name).png", "Sources/WhiskersAndWings/Resources/Art/\(name).png"] {
             let localURL = cwd.appendingPathComponent(rel)
@@ -35,6 +36,7 @@ enum ArtAssets {
                 return img
             }
         }
+        #endif
         return nil
     }
 

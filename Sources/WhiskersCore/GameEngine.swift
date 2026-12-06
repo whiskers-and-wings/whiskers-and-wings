@@ -195,11 +195,14 @@ public struct GameEngine: Equatable, Sendable {
         return true
     }
 
-    /// Consumes a full combo charge ring to load a piercing Fireball into the cannon.
+    /// Consumes a full combo charge ring to load a piercing Fireball into the cannon,
+    /// preserving the currently held bubble by pushing it back into the queue.
     @discardableResult
     public mutating func activateFireball() -> Bool {
         guard status == .ready, fireballReady else { return false }
         comboCharge = 0
+        upcomingBubble = nextBubble
+        nextBubble = currentBubble
         currentBubble = .fireball
         return true
     }
@@ -296,6 +299,7 @@ public struct GameEngine: Equatable, Sendable {
 
         return finalizeResolution(
             snapCoord: HexCoord(row: 0, col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter)))),
+            didSnap: false,
             snapKind: .fireball,
             snapPosition: projectile.position,
             bombDetonated: false,
@@ -309,8 +313,25 @@ public struct GameEngine: Equatable, Sendable {
     }
 
     private mutating func settle(projectile: ActiveProjectile) -> ShotResolution {
-        let snapCoord = grid.nearestEmptyCoord(to: projectile.position)
-            ?? HexCoord(row: 0, col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter))))
+        guard let snapCoord = grid.nearestEmptyCoord(to: projectile.position) else {
+            let fallbackCoord = HexCoord(
+                row: 0,
+                col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter)))
+            )
+            return finalizeResolution(
+                snapCoord: fallbackCoord,
+                didSnap: false,
+                snapKind: projectile.kind,
+                snapPosition: projectile.position,
+                bombDetonated: false,
+                fireballPierced: false,
+                bouncedDuringFlight: projectile.bouncedDuringFlight,
+                poppedPlacements: [],
+                crackedPlacements: [],
+                lightningRows: [],
+                countTowardCharge: true
+            )
+        }
         let snapPosition = grid.center(for: snapCoord)
         grid.set(projectile.kind, at: snapCoord)
 
@@ -386,6 +407,7 @@ public struct GameEngine: Equatable, Sendable {
 
         return finalizeResolution(
             snapCoord: snapCoord,
+            didSnap: true,
             snapKind: projectile.kind,
             snapPosition: snapPosition,
             bombDetonated: bombDetonated,
@@ -400,6 +422,7 @@ public struct GameEngine: Equatable, Sendable {
 
     private mutating func finalizeResolution(
         snapCoord: HexCoord,
+        didSnap: Bool,
         snapKind: BubbleKind,
         snapPosition: Point2D,
         bombDetonated: Bool,
@@ -559,6 +582,7 @@ public struct GameEngine: Equatable, Sendable {
 
         return ShotResolution(
             snappedCoord: snapCoord,
+            didSnap: didSnap,
             snappedKind: snapKind,
             snappedPosition: snapPosition,
             bombDetonated: bombDetonated,

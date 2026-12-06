@@ -56,4 +56,19 @@ final class StageCatalogTests: XCTestCase {
         XCTAssertTrue(world2.allSatisfy(\.allowSpecials), "World 2 should enable Rainbow/Bomb specials")
         XCTAssertTrue(world3.allSatisfy(\.allowSpecials), "World 3 should enable Rainbow/Bomb specials")
     }
+
+    func testClearAllAndZenStagesHaveNoPermanentlyAnchoredRowZeroStones() {
+        for stage in StageCatalog.stages {
+            switch stage.objective {
+            case .clearAll, .shotLimit:
+                let rowZeroStones = stage.layout.filter { $0.key.row == 0 && $0.value == .stone }
+                XCTAssertTrue(
+                    rowZeroStones.isEmpty,
+                    "Stage \(stage.id) (\(stage.name)) must not place permanently anchored Stone blockers on row 0: \(rowZeroStones.keys.sorted())"
+                )
+            case .rescueLanterns:
+                break
+            }
+        }
+    }
 }

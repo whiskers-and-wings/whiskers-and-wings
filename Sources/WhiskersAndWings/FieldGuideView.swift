@@ -110,8 +110,13 @@ struct FieldGuideView: View {
         appState.progress.isAnimalUnlocked(animal.id, unlockAll: appState.preferences.unlockAllStages)
     }
 
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     private func guideHeader(world: WorldTheme, subtitle: String) -> some View {
         let accent = BubblePalette.worldAccent(for: world)
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return HStack(spacing: 14) {
             CompanionPortraitView(world: world, mood: .idle, size: 70)
                 .overlay(Circle().stroke(accent.opacity(0.6), lineWidth: 2))
@@ -120,7 +125,7 @@ struct FieldGuideView: View {
                     .font(.system(.title2, design: .serif, weight: .bold))
                 Text("Founding Companion: \(world.companionName) the \(world.companionSpecies)")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -131,13 +136,16 @@ struct FieldGuideView: View {
         .background(cardSurface(unlocked: true), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(accent.opacity(colorSchemeContrast == .increased ? 0.72 : 0.30), lineWidth: 1.2)
+                .stroke(accent.opacity(increaseContrast ? 0.72 : 0.30), lineWidth: increaseContrast ? 1.5 : 1.2)
         )
         .accessibilityElement(children: .combine)
     }
 
     private func speciesGuideCard(for animal: SanctuaryAnimal, unlocked: Bool) -> some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
+        let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        let buttonFill = BubblePalette.worldButtonFill(for: animal.world, increaseContrast: increaseContrast)
+        let activeButtonFill = BubblePalette.highlightButtonFill(increaseContrast: increaseContrast)
         let isActive = appState.activeCompanion.id == animal.id
         let goal = animal.unlockGoal.progress(for: appState.progress)
 
@@ -166,7 +174,7 @@ struct FieldGuideView: View {
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(accent)
+                            .foregroundStyle(textAccent)
                             .frame(width: 44, height: 44)
                             .background(accent.opacity(0.14), in: Circle())
                     }
@@ -180,8 +188,8 @@ struct FieldGuideView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(note.category.label.uppercased())
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(accent)
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(textAccent)
                             Text("· \(note.title)")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.primary)
@@ -211,7 +219,7 @@ struct FieldGuideView: View {
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
-                            .background(isActive ? Color.orange : accent, in: Capsule())
+                            .background(isActive ? activeButtonFill : buttonFill, in: Capsule())
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
@@ -223,7 +231,7 @@ struct FieldGuideView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     ProgressView(value: Double(goal.current), total: Double(max(1, goal.target)))
-                        .tint(accent)
+                        .tint(textAccent)
                     Text("\(goal.current) / \(goal.target)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -237,24 +245,25 @@ struct FieldGuideView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(
                     unlocked
-                        ? accent.opacity(colorSchemeContrast == .increased ? 0.70 : 0.26)
+                        ? accent.opacity(increaseContrast ? 0.70 : 0.26)
                         : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 1.0
+                    lineWidth: increaseContrast ? 1.5 : 1.0
                 )
         )
     }
 
     private func specimenCard(for fact: AnimalFact, unlocked: Bool) -> some View {
         let accent = BubblePalette.worldAccent(for: fact.world)
+        let textAccent = BubblePalette.worldTextAccent(for: fact.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("NO. \(String(format: "%02d", fact.id)) · STAGE \(fact.stageId)")
                     .font(.caption2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(unlocked ? accent : .secondary)
+                    .foregroundStyle(unlocked ? textAccent : .secondary)
                 Spacer()
                 Image(systemName: unlocked ? "checkmark.seal.fill" : "lock.fill")
                     .font(.caption)
-                    .foregroundStyle(unlocked ? accent : .secondary)
+                    .foregroundStyle(unlocked ? textAccent : .secondary)
             }
 
             if unlocked {
