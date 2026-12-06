@@ -1,7 +1,7 @@
 import Foundation
 
 /// Tall 11-column alternating hex grid (`11` bubbles on unshifted rows, `10` on shifted rows)
-/// with 19 playable rows down before the danger line (10–12 starting rows + 7–9 empty rows below).
+/// with 23 playable rows down before the danger line (10–12 starting rows + 11–13 empty rows below).
 public struct HexGrid: Equatable, Sendable {
     public static let evenRowColumns = 11
     public static let oddRowColumns = 10
@@ -9,7 +9,7 @@ public struct HexGrid: Equatable, Sendable {
     public static let bubbleDiameter: Double = 2.0
     public static let rowHeight: Double = 3.0.squareRoot() * bubbleRadius
     public static let boardWidth: Double = Double(evenRowColumns) * bubbleDiameter
-    public static let dangerRow: Int = 19
+    public static let dangerRow: Int = 23
     public static let dangerLineY: Double = Double(dangerRow) * rowHeight
     public static let launcherOrigin = Point2D(x: boardWidth * 0.5, y: dangerLineY + 2.7)
     public static let boardHeight: Double = dangerLineY + 4.7

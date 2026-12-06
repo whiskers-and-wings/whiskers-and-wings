@@ -6,7 +6,7 @@ final class HexGridAndRulesTests: XCTestCase {
         var grid = HexGrid(parityOffset: 0)
         XCTAssertEqual(HexGrid.evenRowColumns, 11)
         XCTAssertEqual(HexGrid.oddRowColumns, 10)
-        XCTAssertEqual(HexGrid.dangerRow, 19)
+        XCTAssertEqual(HexGrid.dangerRow, 23)
         XCTAssertEqual(GameEngine.endlessInitialRows, 11)
         XCTAssertEqual(HexGrid.boardWidth, 22.0, accuracy: 1e-9)
         XCTAssertEqual(grid.columnCount(forRow: 0), 11)

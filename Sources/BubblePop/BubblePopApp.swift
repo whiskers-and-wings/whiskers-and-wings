@@ -24,7 +24,7 @@ struct BubblePopApp: App {
         Window("Bubble Pop", id: "main") {
             rootView
         }
-        .defaultSize(width: 520, height: 840)
+        .defaultSize(width: 480, height: 880)
         #else
         WindowGroup {
             rootView
@@ -86,7 +86,7 @@ struct BubblePopApp: App {
 
         let host = NSHostingView(rootView: ContentView(appState: state))
         let window = NSWindow(
-            contentRect: NSRect(x: -20000, y: -20000, width: 520, height: 840),
+            contentRect: NSRect(x: -20000, y: -20000, width: 480, height: 880),
             styleMask: .borderless,
             backing: .buffered,
             defer: false
