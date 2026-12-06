@@ -53,7 +53,7 @@ struct BubbleCanvasView: View {
         let nextCenter = layout.toScreenPoint(
             Point2D(x: HexGrid.launcherOrigin.x + 6.0, y: HexGrid.launcherOrigin.y - 0.15)
         )
-        let bubbleSize = max(32, layout.scale * 2.15)
+        let bubbleSize = max(28, layout.scale * 2.15)
 
         return Button {
             appState.swapBubbles()

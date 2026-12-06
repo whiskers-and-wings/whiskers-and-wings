@@ -23,7 +23,7 @@ final class StageCatalogTests: XCTestCase {
             var grid = HexGrid(parityOffset: stage.initialParity)
             for (coord, kind) in stage.layout {
                 XCTAssertTrue(grid.isValidCoord(coord), "Stage \(stage.id) has invalid coord \(coord)")
-                XCTAssertLessThan(coord.row, HexGrid.dangerRow - 2, "Stage \(stage.id) starts too close to danger line")
+                XCTAssertLessThanOrEqual(coord.row, 11, "Stage \(stage.id) should start within top 12 rows (0...11)")
                 grid.set(kind, at: coord)
             }
 
@@ -31,7 +31,15 @@ final class StageCatalogTests: XCTestCase {
             XCTAssertTrue(floating.isEmpty, "Stage \(stage.id) has unanchored floating bubbles: \(floating)")
             XCTAssertFalse(grid.remainingColors().isEmpty, "Stage \(stage.id) must have at least one matchable color")
 
-            // Verify every stage actually uses the wider 11-column canvas (not leftover 8-col layouts).
+            // Verify every stage fills 10-12 starting rows (leaving 7-9 empty rows above dangerRow = 19)
+            // and spans the wider 11-column board width.
+            let maxUsedRow = stage.layout.keys.map(\.row).max() ?? 0
+            XCTAssertGreaterThanOrEqual(maxUsedRow, 9, "Stage \(stage.id) should start at least 10 rows deep (row 0...9+)")
+            XCTAssertLessThanOrEqual(maxUsedRow, 11, "Stage \(stage.id) should start at most 12 rows deep (row 0...11)")
+            let emptyRowsBelow = HexGrid.dangerRow - (maxUsedRow + 1)
+            XCTAssertGreaterThanOrEqual(emptyRowsBelow, 7, "Stage \(stage.id) should leave at least 7 empty rows below")
+            XCTAssertLessThanOrEqual(emptyRowsBelow, 9, "Stage \(stage.id) should leave at most 9 empty rows below")
+
             let maxUsedCol = stage.layout.keys.map(\.col).max() ?? 0
             XCTAssertGreaterThanOrEqual(maxUsedCol, 8, "Stage \(stage.id) should utilize the 11-column board width")
         }

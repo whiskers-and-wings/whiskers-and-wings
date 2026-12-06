@@ -3,7 +3,7 @@ import Foundation
 /// Pure deterministic Bubble Shooter state machine for both Curated Puzzle and Endless Arcade modes.
 public struct GameEngine: Equatable, Sendable {
     public static let endlessMissesPerRowPush = 5
-    public static let endlessInitialRows = 5
+    public static let endlessInitialRows = 11
     public static let endlessSpecialProbability = 0.08
 
     public let mode: GameMode

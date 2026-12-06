@@ -11,7 +11,7 @@ Version 2 (Approved v1 Specification). MUST means required.
 2. **Endless Arcade Mode:** Seeded via `DeterministicRNG`, generating valid ceiling-anchored top rows continuously while tracking score, combo, popped/dropped counts, and best score. Allow replaying the current seed or rolling a new seed.
 
 ## 2. Hex Grid, Pressure & Bubble Rules
-3. **11-Column × 12-Row Alternating Hex Grid:** Rows alternate between `11` columns (even parity, unshifted) and `10` columns (odd parity, shifted right by `+0.5` bubble diameter / `+1.0` radius), with `12` playable rows down (`dangerRow = 12`). Vertical row spacing MUST equal `sqrt(3) * radius` (exact hex packing).
+3. **11-Column × 19-Row Tall Alternating Hex Grid:** Rows alternate between `11` columns (even parity, unshifted) and `10` columns (odd parity, shifted right by `+0.5` bubble diameter / `+1.0` radius), with `19` playable rows down (`dangerRow = 19`). Puzzle stages start `10–12` rows deep (and Endless starts `11` rows deep), leaving `7–9` open rows of firing/bouncing space above the danger line. Vertical row spacing MUST equal `sqrt(3) * radius` (exact hex packing).
 4. **Board Pressure:**
    - *Puzzle Mode:* A solid ceiling descends 1 row after every `N` settled shots (per-stage `shotsPerCeilingDrop`).
    - *Endless Mode:* After every `N` consecutive **non-popping** shots (miss counter), a new filled top row is inserted at row 0 while existing rows shift down by 1 and grid parity flips so existing bubbles do not jump horizontally.
