@@ -11,6 +11,7 @@ struct BubbleCanvasView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @GestureState private var isGestureDragging: Bool = false
 
     private var effectiveSymbolMode: ColorblindSymbolMode {
         if differentiateWithoutColor && appState.preferences.colorblindMode != .highContrast {
@@ -21,6 +22,21 @@ struct BubbleCanvasView: View {
 
     private var increaseContrast: Bool {
         colorSchemeContrast == .increased
+    }
+
+    private var isTimelinePaused: Bool {
+        if appState.isPaused {
+            return true
+        }
+        let hasEffects = appState.hasActiveVisualEffects
+        switch appState.engine.status {
+        case .won, .lost:
+            return !hasEffects
+        case .ready:
+            return reduceMotion && !hasEffects && !appState.isAimingDrag
+        case .firing:
+            return false
+        }
     }
 
     var body: some View {
@@ -42,7 +58,7 @@ struct BubbleCanvasView: View {
                         .accessibilityHidden(true)
                 }
 
-                TimelineView(.animation(paused: appState.isPaused)) { timeline in
+                TimelineView(.animation(paused: isTimelinePaused)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
                         drawScene(in: &context, size: size, layout: layout, time: time)
@@ -51,6 +67,9 @@ struct BubbleCanvasView: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
+                            .updating($isGestureDragging) { _, state, _ in
+                                state = true
+                            }
                             .onChanged { value in
                                 let boardPt = layout.toBoardPoint(value.location)
                                 appState.updateAim(boardPoint: boardPt, isDragging: true)
@@ -60,6 +79,11 @@ struct BubbleCanvasView: View {
                                 appState.endAimDrag(boardPoint: boardPt)
                             }
                     )
+                    .onChange(of: isGestureDragging) { _, active in
+                        if !active && (appState.isAimingDrag || appState.isDragCancelled) {
+                            appState.cancelAimDrag()
+                        }
+                    }
                     #if os(macOS)
                     .onContinuousHover { phase in
                         if case let .active(location) = phase, !appState.isAimingDrag {
@@ -75,7 +99,7 @@ struct BubbleCanvasView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(playfieldAccessibilityLabel)
                 .accessibilityValue(playfieldAccessibilityValue)
-                .accessibilityHint("Swipe up or down to adjust aim angle. Double-tap to fire.")
+                .accessibilityHint("Swipe up to aim right, swipe down to aim left. Double-tap to fire.")
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment:
@@ -118,19 +142,51 @@ struct BubbleCanvasView: View {
         return "Whiskers and Wings playfield in \(world.title) with \(comp.name) the \(comp.species)"
     }
 
-    private var playfieldAccessibilityValue: String {
+    private var aimAccessibilityDescription: String {
         let deg = Int((appState.engine.aimAngleRadians * 180.0 / .pi).rounded())
+        let offset = 90 - deg // negative = left, 0 = straight up, positive = right
+        if offset == 0 {
+            return "Aim straight up"
+        } else if offset < 0 {
+            let n = abs(offset)
+            return "Aim \(n) \(n == 1 ? "degree" : "degrees") left"
+        } else {
+            return "Aim \(offset) \(offset == 1 ? "degree" : "degrees") right"
+        }
+    }
+
+    private var playfieldAccessibilityValue: String {
         let remaining = appState.engine.grid.cells.count
         let current = appState.engine.currentBubble.accessibilityName
         let next = appState.engine.nextBubble.accessibilityName
         let dangerText = appState.engine.grid.isInDangerZone() ? ", danger zone active" : ""
-        return "Current bubble \(current), next \(next), aim \(deg) degrees, \(remaining) bubbles on board\(dangerText)"
+        return "Current bubble \(current), next \(next), \(aimAccessibilityDescription), \(remaining) bubbles on board\(dangerText)"
+    }
+
+    private func companionScreenPos(layout: BoardLayout) -> CGPoint {
+        let base = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x - 8.0, y: HexGrid.launcherOrigin.y - 0.45)
+        )
+        return CGPoint(
+            x: max(layout.boardRect.minX + 24, base.x),
+            y: base.y
+        )
+    }
+
+    private func fireballScreenPos(layout: BoardLayout) -> CGPoint {
+        let comp = companionScreenPos(layout: layout)
+        let base = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x - 3.3, y: HexGrid.launcherOrigin.y - 1.55)
+        )
+        let minSeparation: CGFloat = 48 // Guarantees zero overlap between 44x44 hit targets even on narrow screens
+        if abs(base.x - comp.x) < minSeparation && abs(base.y - comp.y) < minSeparation {
+            return CGPoint(x: base.x, y: comp.y - minSeparation)
+        }
+        return base
     }
 
     private func companionOverlay(layout: BoardLayout) -> some View {
-        let pos = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 6.8, y: HexGrid.launcherOrigin.y - 0.55)
-        )
+        let pos = companionScreenPos(layout: layout)
         let avatarSize = min(max(36, layout.scale * 2.65), 56)
         let companion = appState.activeCompanion
         let mood = appState.companionMood
@@ -174,6 +230,7 @@ struct BubbleCanvasView: View {
                         .offset(y: hopY)
                         .scaleEffect(scale)
                         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.55), value: mood)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: max(44, avatarSize), height: max(44, avatarSize))
@@ -181,12 +238,13 @@ struct BubbleCanvasView: View {
 
                 if let emoteBadge, ArtAssets.image(named: companion.assetName) != nil {
                     Text(emoteBadge)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(ringColor, in: Capsule())
                         .offset(x: 4, y: -4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(minWidth: 44, minHeight: 44)
@@ -198,9 +256,7 @@ struct BubbleCanvasView: View {
     }
 
     private func fireballOverlay(layout: BoardLayout) -> some View {
-        let pos = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 3.45, y: HexGrid.launcherOrigin.y - 1.55)
-        )
+        let pos = fireballScreenPos(layout: layout)
         let size = min(max(24, layout.scale * 1.78), 38)
 
         return Button {
@@ -219,7 +275,12 @@ struct BubbleCanvasView: View {
                 }
                 Text("Fireball")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(
+                        BubblePalette.highlightTextColor(
+                            dark: colorScheme == .dark,
+                            increaseContrast: increaseContrast
+                        )
+                    )
                     .lineLimit(1)
             }
             .frame(minWidth: 44, minHeight: 44)
@@ -395,8 +456,8 @@ struct BubbleCanvasView: View {
 
             let screenRadius = layout.scale * CGFloat(HexGrid.bubbleRadius) * 0.96
 
-            // 5. 1-bounce dotted aim guide + predicted snap ghost cell
-            let liveAimGuide: AimGuide? = (engine.status == .ready && !appState.isDragCancelled) ? engine.aimGuide() : nil
+            // 5. 1-bounce dotted aim guide + predicted snap ghost cell (cached across idle frames)
+            let liveAimGuide = appState.cachedAimGuide()
             if let guide = liveAimGuide {
                 drawAimGuide(in: &layer, guide: guide, engine: engine, layout: layout, screenRadius: screenRadius, dark: dark, time: animTime)
             }
@@ -580,9 +641,7 @@ struct BubbleCanvasView: View {
 
             // 11. Live animated Animal Companion beside the launcher (when no PNG override is bundled)
             if ArtAssets.image(named: appState.activeCompanion.assetName) == nil {
-                let companionPos = layout.toScreenPoint(
-                    Point2D(x: HexGrid.launcherOrigin.x - 6.8, y: HexGrid.launcherOrigin.y - 0.55)
-                )
+                let companionPos = companionScreenPos(layout: layout)
                 let companionSize = min(max(36, layout.scale * 2.65), 56)
                 WingspanArtwork.drawCompanion(
                     in: &layer,

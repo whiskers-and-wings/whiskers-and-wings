@@ -18,6 +18,11 @@ struct WhiskersAndWingsApp: App {
         #if os(macOS)
         Self.handleScreenshotIfRequested()
         #endif
+        #if DEBUG && !os(macOS)
+        if let state = Self.makeDebugScreenshotStateIfRequested() {
+            _appState = StateObject(wrappedValue: state)
+        }
+        #endif
     }
 
     var body: some Scene {
@@ -68,6 +73,68 @@ struct WhiskersAndWingsApp: App {
                 }
             }
     }
+
+    #if DEBUG && !os(macOS)
+    @MainActor
+    private static func makeDebugScreenshotStateIfRequested() -> AppState? {
+        let args = CommandLine.arguments
+        guard let idx = args.firstIndex(of: "-screenshot-preset"), idx + 1 < args.count else {
+            return nil
+        }
+        let preset = args[idx + 1]
+        let suiteName = "local.whiskersandwings.simshot.\(preset)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let state = AppState(userDefaults: defaults, initialScreen: .home)
+        state.enableVoiceOverAnnouncements = false
+        state.preferences.soundEnabled = false
+        state.preferences.ambientEnabled = false
+        state.progress.seenMechanicTips = Set(MechanicTip.allCases)
+
+        switch preset {
+        case "home":
+            state.progress.recordStageWin(stageId: 1, score: 1650, stars: 3)
+            state.progress.recordStageWin(stageId: 2, score: 1920, stars: 3)
+            state.progress.recordStageWin(stageId: 3, score: 2150, stars: 3)
+            state.progress.recordDailyWin(dateKey: "2026-12-03", score: 2400)
+            state.progress.recordDailyWin(dateKey: "2026-12-04", score: 2650)
+            state.progress.recordDailyWin(dateKey: "2026-12-05", score: 2890)
+            state.screen = .home
+        case "play-stage1":
+            state.startPuzzle(stageId: 1)
+            state.activeMechanicTip = nil
+            state.engine.setAimAngle(126.0 * .pi / 180.0)
+        case "play-stage2-rescue":
+            state.startPuzzle(stageId: 2)
+            state.activeMechanicTip = nil
+            state.engine.setAimAngle(124.0 * .pi / 180.0)
+        case "play-stage18-cat-loft":
+            state.preferences.unlockAllStages = true
+            state.startPuzzle(stageId: 18)
+            state.activeMechanicTip = nil
+            state.engine.setAimAngle(54.0 * .pi / 180.0)
+        case "play-stage30-songbird":
+            state.preferences.unlockAllStages = true
+            state.startPuzzle(stageId: 30)
+            state.activeMechanicTip = nil
+            state.engine.setAimAngle(118.0 * .pi / 180.0)
+        case "sanctuary":
+            state.preferences.unlockAllStages = true
+            state.selectedWorld = .redPandaGrove
+            state.screen = .sanctuary
+        case "field-guide":
+            state.progress.recordStageWin(stageId: 1, score: 1500, stars: 3)
+            state.progress.recordStageWin(stageId: 2, score: 1800, stars: 3)
+            state.progress.recordStageWin(stageId: 3, score: 2100, stars: 3)
+            state.progress.recordStageWin(stageId: 4, score: 2250, stars: 3)
+            state.selectedWorld = .redPandaGrove
+            state.screen = .fieldGuide
+        default:
+            return nil
+        }
+        return state
+    }
+    #endif
 
     #if os(macOS)
     @MainActor

@@ -14,31 +14,56 @@ public final class HapticsController {
     private let notificationGenerator = UINotificationFeedbackGenerator()
     #endif
 
-    public init() {}
+    public init() {
+        #if os(iOS)
+        prepareAll()
+        #endif
+    }
+
+    #if os(iOS)
+    private func prepareAll() {
+        lightImpact.prepare()
+        mediumImpact.prepare()
+        heavyImpact.prepare()
+        rigidImpact.prepare()
+        softImpact.prepare()
+        notificationGenerator.prepare()
+    }
+    #endif
 
     public func play(_ event: HapticEvent) {
         #if os(iOS)
         switch event {
         case .launch:
             lightImpact.impactOccurred()
+            lightImpact.prepare()
+            rigidImpact.prepare()
         case .bounce:
             rigidImpact.impactOccurred(intensity: 0.55)
+            rigidImpact.prepare()
         case let .pop(combo):
             if combo >= 3 {
                 mediumImpact.impactOccurred()
+                mediumImpact.prepare()
             } else {
                 lightImpact.impactOccurred()
+                lightImpact.prepare()
             }
         case .bomb, .fireball:
             heavyImpact.impactOccurred()
+            heavyImpact.prepare()
         case .lightning, .ceilingDrop:
             mediumImpact.impactOccurred()
+            mediumImpact.prepare()
         case .bucket:
             softImpact.impactOccurred(intensity: 0.7)
+            softImpact.prepare()
         case .win:
             notificationGenerator.notificationOccurred(.success)
+            notificationGenerator.prepare()
         case .lose:
             notificationGenerator.notificationOccurred(.error)
+            notificationGenerator.prepare()
         }
         #else
         _ = event

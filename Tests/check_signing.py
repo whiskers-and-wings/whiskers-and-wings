@@ -1,4 +1,6 @@
 """Fail-closed bundle structure, xattr/FinderInfo, and strict codesign verifier."""
+from __future__ import annotations
+
 import argparse
 from pathlib import Path
 import plistlib
@@ -28,6 +30,34 @@ def check_xattrs(bundle: Path) -> None:
     )
 
 
+def check_signature_details(bundle: Path) -> None:
+    detail = subprocess.run(
+        ["codesign", "-dv", "--verbose=4", str(bundle)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    combined = "\n".join(part for part in (detail.stdout, detail.stderr) if part)
+    signature_value: str | None = None
+    team_identifier: str | None = None
+
+    for raw_line in combined.splitlines():
+        line = raw_line.strip()
+        if line.startswith("Signature="):
+            signature_value = line.split("=", 1)[1].strip()
+        elif line.startswith("TeamIdentifier="):
+            team_identifier = line.split("=", 1)[1].strip()
+
+    require(
+        signature_value is None or signature_value.lower() != "adhoc",
+        "Ad-hoc signature (Signature=adhoc) rejected in non-basic signing verification",
+    )
+    require(
+        bool(team_identifier) and team_identifier.lower() != "not set",
+        "Bundle signature missing a valid TeamIdentifier",
+    )
+
+
 def check_bundle(bundle: Path, *, basic: bool) -> str:
     bundle = Path(bundle)
     require(bundle.is_dir(), f"Bundle directory not found: {bundle}")
@@ -51,6 +81,10 @@ def check_bundle(bundle: Path, *, basic: bool) -> str:
             info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"],
             "Expected a physical iOS build, not Simulator",
         )
+        require(
+            (bundle / "embedded.mobileprovision").is_file(),
+            "Missing embedded.mobileprovision in physical iOS bundle",
+        )
 
     check_xattrs(bundle)
     subprocess.run(
@@ -59,6 +93,8 @@ def check_bundle(bundle: Path, *, basic: bool) -> str:
         capture_output=True,
         text=True,
     )
+    if not basic:
+        check_signature_details(bundle)
 
     mode = "Basic ad-hoc signing" if basic else "Signed bundle"
     platform = "macOS" if is_mac else "iOS"

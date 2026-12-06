@@ -12,6 +12,10 @@ struct HomeView: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     var body: some View {
         let todayKey = DailyChallenge.todayDateKey()
         let todayBest = appState.progress.dailyBestScores[todayKey]
@@ -69,10 +73,15 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity)
                         .background(
                             LinearGradient(
-                                colors: [
-                                    Color(red: 0.78, green: 0.34, blue: 0.16),
-                                    Color(red: 0.62, green: 0.25, blue: 0.18),
-                                ],
+                                colors: increaseContrast
+                                    ? [
+                                        Color(red: 0.50, green: 0.15, blue: 0.04),
+                                        Color(red: 0.38, green: 0.11, blue: 0.05),
+                                    ]
+                                    : [
+                                        Color(red: 0.64, green: 0.23, blue: 0.09),
+                                        Color(red: 0.50, green: 0.18, blue: 0.11),
+                                    ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
@@ -146,7 +155,8 @@ struct HomeView: View {
         dailyFact: AnimalFact,
         accent: Color
     ) -> some View {
-        VStack(spacing: 12) {
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        return VStack(spacing: 12) {
             HStack(spacing: 14) {
                 Button {
                     appState.hearAnimalCall(companion)
@@ -164,7 +174,7 @@ struct HomeView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("Red Pandas · Cats · Songbirds")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(textAccent)
                     Text("\(visitorsCount)/\(SanctuaryCatalog.animals.count) Sanctuary Visitors · \(appState.progress.totalStars) ★")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -175,8 +185,8 @@ struct HomeView: View {
             // Today's Naturalist Whisper
             VStack(alignment: .leading, spacing: 3) {
                 Text("FIELD WHISPER · \(dailyFact.title.uppercased())")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(accent)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(textAccent)
                 Text(dailyFact.body)
                     .font(.caption)
                     .foregroundStyle(.primary)
@@ -211,21 +221,22 @@ struct HomeView: View {
     }
 
     private func dailyCard(todayKey: String, todayBest: Int?, activeStreak: Int) -> some View {
-        Button {
+        let highlight = BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        return Button {
             appState.startDailyChallenge(dateKey: todayKey)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: todayBest != nil ? "checkmark.seal.fill" : "calendar")
                         .font(.title3)
-                        .foregroundStyle(Color(red: 0.86, green: 0.52, blue: 0.12))
+                        .foregroundStyle(highlight)
                     Spacer()
                     Text("\(activeStreak)d")
                         .font(.caption.weight(.bold).monospacedDigit())
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(Color.orange)
+                        .background(highlight.opacity(colorScheme == .dark ? 0.20 : 0.14), in: Capsule())
+                        .foregroundStyle(highlight)
                         .accessibilityLabel("\(activeStreak) day streak")
                 }
                 Text("Daily Challenge")

@@ -102,15 +102,20 @@ struct SanctuaryView: View {
         appState.progress.isAnimalUnlocked(animal.id, unlockAll: appState.preferences.unlockAllStages)
     }
 
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     private func activeCompanionBanner(companion: SanctuaryAnimal) -> some View {
         let accent = BubblePalette.worldAccent(for: companion.world)
+        let textAccent = BubblePalette.worldTextAccent(for: companion.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return HStack(spacing: 12) {
             AnimalPortraitView(animal: companion, mood: .idle, size: 54)
                 .overlay(Circle().stroke(accent, lineWidth: 2))
             VStack(alignment: .leading, spacing: 2) {
                 Text("ACTIVE COMPANION")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
                 Text("\(companion.name) · \(companion.species)")
                     .font(.system(.headline, design: .serif, weight: .bold))
                 Text(
@@ -127,7 +132,7 @@ struct SanctuaryView: View {
             } label: {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
                     .frame(width: 44, height: 44)
                     .background(accent.opacity(0.14), in: Circle())
             }
@@ -138,7 +143,7 @@ struct SanctuaryView: View {
         .background(cardSurface(unlocked: true), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(accent.opacity(colorSchemeContrast == .increased ? 0.72 : 0.30), lineWidth: 1.2)
+                .stroke(accent.opacity(increaseContrast ? 0.72 : 0.30), lineWidth: increaseContrast ? 1.6 : 1.2)
         )
     }
 
@@ -229,6 +234,8 @@ struct SanctuaryView: View {
 
     private func animalCard(animal: SanctuaryAnimal, unlocked: Bool, isActive: Bool) -> some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
+        let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        let highlight = BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let prog = animal.unlockGoal.progress(for: appState.progress)
         let frac = Double(prog.current) / Double(max(1, prog.target))
 
@@ -241,7 +248,7 @@ struct SanctuaryView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     AnimalPortraitView(animal: animal, mood: isActive ? .victory : .idle, size: 46, locked: !unlocked)
-                        .overlay(Circle().stroke(isActive ? Color.orange : accent.opacity(unlocked ? 0.6 : 0.25), lineWidth: isActive ? 2.2 : 1.2))
+                        .overlay(Circle().stroke(isActive ? highlight : accent.opacity(unlocked ? 0.6 : 0.25), lineWidth: isActive ? 2.2 : 1.2))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(unlocked ? animal.name : "Hidden Visitor")
                             .font(.system(.subheadline, design: .serif, weight: .bold))
@@ -259,10 +266,10 @@ struct SanctuaryView: View {
                     HStack(spacing: 4) {
                         Image(systemName: isActive ? "checkmark.circle.fill" : "sparkles")
                             .font(.caption2)
-                            .foregroundStyle(isActive ? Color.orange : accent)
+                            .foregroundStyle(isActive ? highlight : textAccent)
                         Text(isActive ? "Active Companion" : animal.trait.shortBadge)
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(isActive ? Color.orange : accent)
+                            .foregroundStyle(isActive ? highlight : textAccent)
                             .lineLimit(1)
                     }
                 } else {
@@ -275,7 +282,7 @@ struct SanctuaryView: View {
                         GeometryReader { barGeo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.secondary.opacity(0.18))
-                                Capsule().fill(accent).frame(width: max(4, barGeo.size.width * frac))
+                                Capsule().fill(textAccent).frame(width: max(4, barGeo.size.width * frac))
                             }
                         }
                         .frame(height: 5)
@@ -325,21 +332,30 @@ struct SpecimenDetailSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
 
     var body: some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
+        let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        let buttonFill = BubblePalette.worldButtonFill(for: animal.world, increaseContrast: increaseContrast)
+        let activeButtonFill = BubblePalette.highlightButtonFill(increaseContrast: increaseContrast)
         let goalProgress = animal.unlockGoal.progress(for: progress)
 
         return VStack(spacing: 0) {
             HStack {
                 Text(animal.world.title)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(textAccent)
                 Spacer()
                 Button("Done") { dismiss() }
                     .font(.headline)
                     .frame(minWidth: 44, minHeight: 44)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -355,7 +371,7 @@ struct SpecimenDetailSheet: View {
                                 .font(.system(.title2, design: .serif, weight: .bold))
                             Text(unlocked ? animal.species : "Sanctuary Silhouette")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(textAccent)
                             if unlocked {
                                 Text(animal.latinName)
                                     .font(.caption.italic())
@@ -385,7 +401,7 @@ struct SpecimenDetailSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 Image(systemName: "sparkles")
-                                    .foregroundStyle(accent)
+                                    .foregroundStyle(textAccent)
                                 Text("\(animal.trait.title) · \(animal.trait.shortBadge)")
                                     .font(.subheadline.weight(.bold))
                             }
@@ -399,7 +415,7 @@ struct SpecimenDetailSheet: View {
                                         .font(.subheadline.weight(.semibold))
                                         .frame(maxWidth: .infinity, minHeight: 44)
                                         .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(textAccent)
                                 }
                                 .buttonStyle(.plain)
 
@@ -407,7 +423,7 @@ struct SpecimenDetailSheet: View {
                                     Label(isActive ? "Active Companion" : "Bring Along", systemImage: isActive ? "checkmark.circle.fill" : "pawprint.fill")
                                         .font(.subheadline.weight(.semibold))
                                         .frame(maxWidth: .infinity, minHeight: 44)
-                                        .background(isActive ? Color.orange : accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(isActive ? activeButtonFill : buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .foregroundStyle(.white)
                                 }
                                 .buttonStyle(.plain)
@@ -426,7 +442,7 @@ struct SpecimenDetailSheet: View {
                                 HStack {
                                     Text(note.category.label.uppercased())
                                         .font(.caption2.weight(.bold))
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(textAccent)
                                     Spacer()
                                 }
                                 Text(note.title)
@@ -444,11 +460,11 @@ struct SpecimenDetailSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("SANCTUARY INVITATION GOAL")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(textAccent)
                             Text(animal.unlockGoal.description)
                                 .font(.headline)
                             ProgressView(value: Double(goalProgress.current), total: Double(max(1, goalProgress.target)))
-                                .tint(accent)
+                                .tint(textAccent)
                             Text("Progress: \(goalProgress.current) / \(goalProgress.target)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -472,7 +488,7 @@ struct SpecimenDetailSheet: View {
     private func metaPill(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title.uppercased())
-                .font(.system(size: 9, weight: .bold))
+                .font(.caption2.weight(.bold))
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.caption.weight(.semibold))

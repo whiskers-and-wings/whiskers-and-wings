@@ -127,7 +127,13 @@ public final class AppState: ObservableObject {
         }
     }
     @Published public var engine: GameEngine
-    @Published public var isPaused: Bool = false
+    @Published public var isPaused: Bool = false {
+        didSet {
+            if isPaused && !oldValue {
+                cancelAimDrag()
+            }
+        }
+    }
     @Published public var isAimingDrag: Bool = false
     @Published public var isDragCancelled: Bool = false
     @Published public var companionMood: CompanionMood = .idle
@@ -151,12 +157,53 @@ public final class AppState: ObservableObject {
     public var onHapticEvent: ((HapticEvent) -> Void)?
     public var enableVoiceOverAnnouncements: Bool = true
 
+    private struct AimGuideCache {
+        let angleRadians: Double
+        let currentBubble: BubbleKind
+        let grid: HexGrid
+        let guide: AimGuide
+    }
+
     private let userDefaults: UserDefaults
     private var lastFrameDate: Date?
     private var effectRng = DeterministicRNG(seed: 0xEFEC_7001)
     private var companionMoodTimer: Double = 0
     private var unlockToastTimer: Double = 0
     private var burstCoordsDuringFlight: Set<HexCoord> = []
+    private var activeShotWasFireball: Bool = false
+    private var aimGuideCache: AimGuideCache?
+
+    var hasActiveVisualEffects: Bool {
+        engine.status == .firing
+            || shakeTimeRemaining > 0
+            || companionMoodTimer > 0
+            || unlockToastTimer > 0
+            || !popBursts.isEmpty
+            || !snapRipples.isEmpty
+            || !fallingBubbles.isEmpty
+            || !scoreCallouts.isEmpty
+            || !lightningBeams.isEmpty
+            || !bucketFlashes.isEmpty
+            || !victoryConfetti.isEmpty
+    }
+
+    func cachedAimGuide() -> AimGuide? {
+        guard engine.status == .ready, !isDragCancelled else { return nil }
+        if let cache = aimGuideCache,
+           cache.angleRadians == engine.aimAngleRadians,
+           cache.currentBubble == engine.currentBubble,
+           cache.grid == engine.grid {
+            return cache.guide
+        }
+        let guide = engine.aimGuide()
+        aimGuideCache = AimGuideCache(
+            angleRadians: engine.aimAngleRadians,
+            currentBubble: engine.currentBubble,
+            grid: engine.grid,
+            guide: guide
+        )
+        return guide
+    }
 
     public init(userDefaults: UserDefaults = .standard, initialScreen: AppScreen = .home) {
         self.userDefaults = userDefaults
@@ -342,34 +389,58 @@ public final class AppState: ObservableObject {
         announce("\(comp.name) the \(comp.species): \(comp.quip)")
     }
 
+    public func togglePause() {
+        guard engine.status == .ready || engine.status == .firing else { return }
+        isPaused.toggle()
+        if isPaused {
+            cancelAimDrag()
+        }
+    }
+
+    public func cancelAimDrag() {
+        if isAimingDrag { isAimingDrag = false }
+        if isDragCancelled { isDragCancelled = false }
+        if companionMoodTimer <= 0 {
+            refreshBaselineCompanionMood()
+        }
+    }
+
     public func nudgeAim(degrees deltaDegrees: Double) {
         guard !isPaused, engine.status == .ready else { return }
         let deltaRad = deltaDegrees * .pi / 180.0
         engine.setAimAngle(engine.aimAngleRadians + deltaRad)
-        if companionMoodTimer <= 0 {
+        if companionMoodTimer <= 0 && companionMood != .aiming {
             companionMood = .aiming
         }
     }
 
     public func updateAim(boardPoint: Point2D, isDragging: Bool) {
         guard !isPaused, engine.status == .ready else { return }
-        isAimingDrag = isDragging
+        if isAimingDrag != isDragging {
+            isAimingDrag = isDragging
+        }
         if let angle = Ballistics.aimAngle(from: HexGrid.launcherOrigin, toward: boardPoint) {
-            isDragCancelled = false
-            engine.setAimAngle(angle)
-            if isDragging && companionMoodTimer <= 0 {
+            if isDragCancelled {
+                isDragCancelled = false
+            }
+            if engine.aimAngleRadians != angle {
+                engine.setAimAngle(angle)
+            }
+            if isDragging && companionMoodTimer <= 0 && companionMood != .aiming {
                 companionMood = .aiming
             }
         } else {
-            isDragCancelled = isDragging
+            if isDragCancelled != isDragging {
+                isDragCancelled = isDragging
+            }
         }
     }
 
     public func endAimDrag(boardPoint: Point2D) {
         let wasDragging = isAimingDrag
         defer {
-            isAimingDrag = false
-            isDragCancelled = false
+            if isAimingDrag { isAimingDrag = false }
+            if isDragCancelled { isDragCancelled = false }
         }
         guard wasDragging, !isPaused, engine.status == .ready else { return }
         if let angle = Ballistics.aimAngle(from: HexGrid.launcherOrigin, toward: boardPoint) {
@@ -382,6 +453,7 @@ public final class AppState: ObservableObject {
         guard !isPaused else { return }
         let isFireball = engine.currentBubble == .fireball
         if engine.fire() {
+            activeShotWasFireball = isFireball
             burstCoordsDuringFlight.removeAll()
             emitSound(isFireball ? .fireball : .launch)
             emitHaptic(isFireball ? .fireball : .launch)
@@ -419,7 +491,9 @@ public final class AppState: ObservableObject {
                 }
             }
             if let resolution {
-                handleShotResolution(resolution, wasFireballReady: wasFireballReady)
+                let wasFireball = activeShotWasFireball || resolution.fireballPierced
+                activeShotWasFireball = false
+                handleShotResolution(resolution, wasFireballReady: wasFireballReady, wasFireball: wasFireball)
             }
         }
 
@@ -439,7 +513,9 @@ public final class AppState: ObservableObject {
         if unlockToastTimer > 0 {
             unlockToastTimer = max(0, unlockToastTimer - dt)
             if unlockToastTimer == 0 {
-                unlockToastAnimal = nil
+                withAnimation(.easeIn(duration: 0.25)) {
+                    unlockToastAnimal = nil
+                }
             }
         }
 
@@ -547,12 +623,12 @@ public final class AppState: ObservableObject {
         onAmbientChanged?(preferences.ambientEnabled, activeWorldTheme, preferences.soundEnabled)
     }
 
-    private func handleShotResolution(_ resolution: ShotResolution, wasFireballReady: Bool) {
+    private func handleShotResolution(_ resolution: ShotResolution, wasFireballReady: Bool, wasFireball: Bool) {
         progress.recordShotResolution(resolution, runBankShots: engine.bankShotCount)
         saveProgress()
 
-        // Tactile 1-ring hex neighbor impact ripple on snap
-        if !resolution.fireballPierced {
+        // Tactile 1-ring hex neighbor impact ripple on snap (never for piercing Fireball shots)
+        if !wasFireball {
             let originPos = resolution.snappedPosition
             for neighbor in engine.grid.neighbors(of: resolution.snappedCoord) where engine.grid.bubble(at: neighbor) != nil {
                 let nPos = engine.grid.center(for: neighbor)
@@ -568,7 +644,7 @@ public final class AppState: ObservableObject {
             emitSound(.bomb)
             emitHaptic(.bomb)
             setTransientCompanionMood(.celebrate, duration: 1.2)
-        } else if resolution.fireballPierced {
+        } else if wasFireball {
             if !resolution.popped.isEmpty {
                 shakeTimeRemaining = 0.20
                 emitSound(.pop(count: max(3, resolution.popped.count), combo: max(3, resolution.comboCount)))
@@ -601,13 +677,13 @@ public final class AppState: ObservableObject {
         }
 
         for popped in resolution.popped {
-            if resolution.fireballPierced && burstCoordsDuringFlight.contains(popped.coord) {
+            if wasFireball && burstCoordsDuringFlight.contains(popped.coord) {
                 continue
             }
             popBursts.append(
                 PopBurstEffect(
                     position: popped.position,
-                    color: resolution.fireballPierced ? Color.orange : BubblePalette.accentColor(for: popped.kind)
+                    color: wasFireball ? Color.orange : BubblePalette.accentColor(for: popped.kind)
                 )
             )
         }
@@ -666,13 +742,19 @@ public final class AppState: ObservableObject {
             emitHaptic(.ceilingDrop)
         }
 
-        // Concise VoiceOver summary of meaningful outcomes
+        // Concise VoiceOver summary of meaningful outcomes (combined with any sanctuary unlock into a single announcement)
         var announcementParts: [String] = []
         if resolution.bankShotMatch {
             setTransientCompanionMood(.celebrate, duration: 1.25)
             announcementParts.insert("Bank shot!", at: 0)
         }
-        if !resolution.popped.isEmpty {
+        if wasFireball {
+            if !resolution.popped.isEmpty {
+                announcementParts.append("Fireball pierced \(resolution.popped.count)")
+            } else {
+                announcementParts.append("Fireball pierced through")
+            }
+        } else if !resolution.popped.isEmpty {
             announcementParts.append("Popped \(resolution.popped.count)")
         }
         if !resolution.dropped.isEmpty {
@@ -708,26 +790,42 @@ public final class AppState: ObservableObject {
             case .endless:
                 break
             }
-            companionMood = .victory
-            companionMoodTimer = 99
+            companionMoodTimer = 0
+            if companionMood != .victory {
+                companionMood = .victory
+            }
             spawnVictoryRain()
             emitSound(.stageWin)
             emitHaptic(.win)
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false)
+            var message = "Stage cleared! Score \(engine.score)."
             if let fact = lastUnlockedFact {
-                announce("Stage cleared! Score \(engine.score). New field note discovered: \(fact.title).")
-            } else {
-                announce("Stage cleared! Score \(engine.score).")
+                message += " New field note discovered: \(fact.title)."
             }
+            if let unlockAnnouncement {
+                message += " \(unlockAnnouncement)"
+            }
+            announce(message)
         case .lost:
             if case let .endless(seed) = engine.mode {
                 progress.recordEndlessScore(engine.score, seed: seed)
                 saveProgress()
             }
-            companionMood = .danger
+            companionMoodTimer = 0
+            if companionMood != .danger {
+                companionMood = .danger
+            }
             emitSound(.gameOver)
             emitHaptic(.lose)
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false)
             let outOfShots = engine.remainingShotBudget == 0 && !engine.grid.hasReachedDangerLine()
-            announce(outOfShots ? "Out of shots. Final score \(engine.score)." : "Board full. Final score \(engine.score).")
+            var message = outOfShots
+                ? "Out of shots. Final score \(engine.score)."
+                : "Board full. Final score \(engine.score)."
+            if let unlockAnnouncement {
+                message += " \(unlockAnnouncement)"
+            }
+            announce(message)
         case .ready, .firing:
             if case let .endless(seed) = engine.mode, engine.score > progress.endlessHighScore {
                 progress.recordEndlessScore(engine.score, seed: seed)
@@ -739,43 +837,57 @@ public final class AppState: ObservableObject {
                     activeMechanicTip = .fireball
                 }
             }
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: true)
+            var segments: [String] = []
             if !announcementParts.isEmpty {
-                announce(announcementParts.joined(separator: ", "))
+                segments.append(announcementParts.joined(separator: ", "))
+            }
+            if let unlockAnnouncement {
+                segments.append(unlockAnnouncement)
+            }
+            if !segments.isEmpty {
+                announce(segments.joined(separator: ". "))
             }
         }
-
-        checkAndNotifySanctuaryUnlocks()
     }
 
-    private func checkAndNotifySanctuaryUnlocks() {
+    private func checkAndNotifySanctuaryUnlocks(showToast: Bool) -> String? {
         let newlyIds = progress.evaluateSanctuaryUnlocks()
-        guard !newlyIds.isEmpty else { return }
+        guard !newlyIds.isEmpty else { return nil }
         saveProgress()
         let unlocked = newlyIds.compactMap { SanctuaryCatalog.animal(id: $0) }
-        guard let first = unlocked.first else { return }
+        guard let first = unlocked.first else { return nil }
         lastUnlockedAnimals.append(contentsOf: unlocked)
-        unlockToastAnimal = first
-        unlockToastTimer = 4.5
         hearAnimalCall(first)
-        if engine.status != .won {
+        if showToast {
+            withAnimation(.easeOut(duration: 0.28)) {
+                unlockToastAnimal = first
+            }
+            unlockToastTimer = 4.5
             setTransientCompanionMood(.celebrate, duration: 1.8)
-            announce("New sanctuary visitor unlocked: \(first.name) the \(first.species)!")
         }
+        return "New sanctuary visitor unlocked: \(first.name) the \(first.species)!"
     }
 
     private func setTransientCompanionMood(_ mood: CompanionMood, duration: Double) {
-        companionMood = mood
+        if companionMood != mood {
+            companionMood = mood
+        }
         companionMoodTimer = duration
     }
 
     private func refreshBaselineCompanionMood() {
+        let target: CompanionMood
         switch engine.status {
         case .won:
-            companionMood = .victory
+            target = .victory
         case .lost:
-            companionMood = .danger
+            target = .danger
         case .ready, .firing:
-            companionMood = engine.grid.isInDangerZone() ? .danger : .idle
+            target = engine.grid.isInDangerZone() ? .danger : .idle
+        }
+        if companionMood != target {
+            companionMood = target
         }
     }
 
@@ -813,6 +925,8 @@ public final class AppState: ObservableObject {
         bucketFlashes.removeAll()
         victoryConfetti.removeAll()
         burstCoordsDuringFlight.removeAll()
+        activeShotWasFireball = false
+        aimGuideCache = nil
         shakeTimeRemaining = 0
         companionMood = .idle
         companionMoodTimer = 0

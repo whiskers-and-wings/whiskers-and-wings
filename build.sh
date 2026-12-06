@@ -6,6 +6,13 @@ bundle_id="${WHISKERS_BUNDLE_ID:-local.whiskersandwings.app}"
 build_root="$HOME/Library/Developer/Projects/WhiskersAndWings"
 scratch="$build_root/Build/Intermediates.noindex"
 app="$build_root/Build/Products/Release/WhiskersAndWings.app"
+staging="$app.staging"
+previous="$app.previous"
+
+cleanup() {
+    rm -rf "$staging"
+}
+trap cleanup EXIT
 
 export CLANG_MODULE_CACHE_PATH="$build_root/Cache/clang"
 export SWIFT_MODULECACHE_PATH="$CLANG_MODULE_CACHE_PATH"
@@ -16,27 +23,41 @@ swift build -c release \
     --cache-path "$build_root/Cache/swiftpm" \
     --disable-sandbox
 
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$scratch/release/WhiskersAndWings" "$app/Contents/MacOS/WhiskersAndWings"
-cp macOS-Info.plist "$app/Contents/Info.plist"
+rm -rf "$staging"
+mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
+cp "$scratch/release/WhiskersAndWings" "$staging/Contents/MacOS/WhiskersAndWings"
+cp macOS-Info.plist "$staging/Contents/Info.plist"
 if [ "$bundle_id" != "local.whiskersandwings.app" ]; then
-    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$staging/Contents/Info.plist"
 fi
-cp PrivacyInfo.xcprivacy "$app/Contents/Resources/PrivacyInfo.xcprivacy"
+cp PrivacyInfo.xcprivacy "$staging/Contents/Resources/PrivacyInfo.xcprivacy"
 if [ -f Resources/AppIcon.icns ]; then
-    cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+    cp Resources/AppIcon.icns "$staging/Contents/Resources/AppIcon.icns"
 fi
 if [ -d Resources/Art ]; then
-    cp -R Resources/Art "$app/Contents/Resources/Art"
+    cp -R Resources/Art "$staging/Contents/Resources/Art"
 fi
 
-xattr -cr "$app"
+xattr -cr "$staging"
 if [ -n "${WHISKERS_SIGNING_IDENTITY:-}" ]; then
-    codesign --force --sign "$WHISKERS_SIGNING_IDENTITY" "$app"
-    python3 Tests/check_signing.py "$app"
+    codesign --force --sign "$WHISKERS_SIGNING_IDENTITY" "$staging"
+    python3 Tests/check_signing.py "$staging"
 else
-    codesign --force --sign - "$app"
-    python3 Tests/check_signing.py "$app" --basic
+    codesign --force --sign - "$staging"
+    python3 Tests/check_signing.py "$staging" --basic
 fi
+
+rm -rf "$previous"
+if [ -d "$app" ]; then
+    mv "$app" "$previous"
+fi
+if mv "$staging" "$app"; then
+    rm -rf "$previous"
+else
+    if [ -d "$previous" ]; then
+        mv "$previous" "$app"
+    fi
+    exit 1
+fi
+
 printf 'Built: %s\n' "$app"

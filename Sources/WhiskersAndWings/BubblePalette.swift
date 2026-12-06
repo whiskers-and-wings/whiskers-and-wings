@@ -102,6 +102,66 @@ enum BubblePalette {
         }
     }
 
+    /// Contrast-checked world accent for small text on cream (Light) or dark card surfaces (Dark),
+    /// passing WCAG AA (>=4.5:1) by default and strengthening to >=7:1 when Increase Contrast is enabled.
+    static func worldTextAccent(for world: WorldTheme, dark: Bool, increaseContrast: Bool = false) -> Color {
+        switch (world, dark, increaseContrast) {
+        case (.redPandaGrove, false, false): return Color(red: 0.64, green: 0.23, blue: 0.09)
+        case (.redPandaGrove, false, true):  return Color(red: 0.50, green: 0.15, blue: 0.04)
+        case (.redPandaGrove, true, false):  return Color(red: 0.96, green: 0.58, blue: 0.40)
+        case (.redPandaGrove, true, true):   return Color(red: 1.00, green: 0.74, blue: 0.58)
+
+        case (.sunlitCatLoft, false, false): return Color(red: 0.62, green: 0.30, blue: 0.05)
+        case (.sunlitCatLoft, false, true):  return Color(red: 0.48, green: 0.21, blue: 0.02)
+        case (.sunlitCatLoft, true, false):  return Color(red: 0.98, green: 0.68, blue: 0.34)
+        case (.sunlitCatLoft, true, true):   return Color(red: 1.00, green: 0.80, blue: 0.50)
+
+        case (.songbirdCanopy, false, false): return Color(red: 0.09, green: 0.37, blue: 0.58)
+        case (.songbirdCanopy, false, true):  return Color(red: 0.04, green: 0.28, blue: 0.46)
+        case (.songbirdCanopy, true, false):  return Color(red: 0.50, green: 0.80, blue: 0.98)
+        case (.songbirdCanopy, true, true):   return Color(red: 0.68, green: 0.89, blue: 1.00)
+        }
+    }
+
+    /// Contrast-checked solid fill for prominent buttons with white foreground text (>=5.9:1, >=9:1 in Increase Contrast).
+    static func worldButtonFill(for world: WorldTheme, increaseContrast: Bool = false) -> Color {
+        switch (world, increaseContrast) {
+        case (.redPandaGrove, false): return Color(red: 0.64, green: 0.23, blue: 0.09)
+        case (.redPandaGrove, true):  return Color(red: 0.50, green: 0.15, blue: 0.04)
+        case (.sunlitCatLoft, false): return Color(red: 0.62, green: 0.30, blue: 0.05)
+        case (.sunlitCatLoft, true):  return Color(red: 0.48, green: 0.21, blue: 0.02)
+        case (.songbirdCanopy, false): return Color(red: 0.09, green: 0.37, blue: 0.58)
+        case (.songbirdCanopy, true):  return Color(red: 0.04, green: 0.28, blue: 0.46)
+        }
+    }
+
+    /// Contrast-checked amber/orange highlight for urgent HUD text, streaks, and badges (>=5.1:1 on cream/dark).
+    static func highlightTextColor(dark: Bool, increaseContrast: Bool = false) -> Color {
+        switch (dark, increaseContrast) {
+        case (false, false): return Color(red: 0.66, green: 0.30, blue: 0.02)
+        case (false, true):  return Color(red: 0.50, green: 0.20, blue: 0.00)
+        case (true, false):  return Color(red: 1.00, green: 0.70, blue: 0.28)
+        case (true, true):   return Color(red: 1.00, green: 0.82, blue: 0.46)
+        }
+    }
+
+    /// Contrast-checked amber/orange fill for buttons with white foreground text (>=5.6:1, >=8.8:1 in Increase Contrast).
+    static func highlightButtonFill(increaseContrast: Bool = false) -> Color {
+        increaseContrast
+            ? Color(red: 0.50, green: 0.20, blue: 0.00)
+            : Color(red: 0.66, green: 0.30, blue: 0.02)
+    }
+
+    /// Contrast-checked botanical green for status text on cream/dark cards.
+    static func statusPositiveTextColor(dark: Bool, increaseContrast: Bool = false) -> Color {
+        switch (dark, increaseContrast) {
+        case (false, false): return Color(red: 0.10, green: 0.48, blue: 0.22)
+        case (false, true):  return Color(red: 0.05, green: 0.36, blue: 0.14)
+        case (true, false):  return Color(red: 0.44, green: 0.88, blue: 0.58)
+        case (true, true):   return Color(red: 0.62, green: 0.96, blue: 0.72)
+        }
+    }
+
     /// Subtle animated Wingspan-inspired botanical backdrop drawn inside the playfield.
     static func drawLivingWorldBackdrop(
         in context: inout GraphicsContext,

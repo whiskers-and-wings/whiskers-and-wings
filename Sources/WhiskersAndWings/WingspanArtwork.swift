@@ -575,11 +575,13 @@ enum WingspanArtwork {
 }
 
 /// Reusable Wingspan specimen portrait view for any of the 18 collectible Sanctuary animals.
+/// Hidden from VoiceOver by default unless `accessibilityLabel` is explicitly supplied.
 struct AnimalPortraitView: View {
     let animal: SanctuaryAnimal
     let mood: CompanionMood
     let size: CGFloat
     var locked: Bool = false
+    var accessibilityLabel: String? = nil
 
     var body: some View {
         let badge: String? = {
@@ -591,7 +593,7 @@ struct AnimalPortraitView: View {
             default: return nil
             }
         }()
-        ZStack(alignment: .topTrailing) {
+        let content = ZStack(alignment: .topTrailing) {
             if let custom = ArtAssets.image(named: animal.assetName) {
                 custom
                     .resizable()
@@ -606,8 +608,10 @@ struct AnimalPortraitView: View {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: max(12, size * 0.28), weight: .semibold))
                                 .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
                     }
+                    .accessibilityHidden(true)
             } else {
                 CompanionPortraitView(world: animal.world, mood: locked ? .idle : mood, size: size)
                     .saturation(locked ? 0.0 : 1.0)
@@ -622,61 +626,86 @@ struct AnimalPortraitView: View {
                     .padding(.vertical, 1)
                     .background(mood == .danger ? Color.red : Color.orange, in: Capsule())
                     .offset(x: 2, y: -2)
+                    .accessibilityHidden(true)
             }
+        }
+
+        if let accessibilityLabel {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityLabel)
+        } else {
+            content
+                .accessibilityHidden(true)
         }
     }
 }
 
 /// Reusable Wingspan specimen portrait view (uses custom PNG in `Resources/Art/` if supplied,
 /// otherwise renders the crisp animated Canvas illustration).
+/// Hidden from VoiceOver by default unless `accessibilityLabel` is explicitly supplied.
 struct CompanionPortraitView: View {
     let world: WorldTheme
     let mood: CompanionMood
     let size: CGFloat
     var aimAngleRadians: Double = .pi * 0.5
+    var accessibilityLabel: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let custom = ArtAssets.image(named: world.companionAssetName) {
-            let badge: String? = {
-                switch mood {
-                case .victory: return "★"
-                case .celebrate: return "✨"
-                case .danger: return "!"
-                default: return nil
+        let content = Group {
+            if let custom = ArtAssets.image(named: world.companionAssetName) {
+                let badge: String? = {
+                    switch mood {
+                    case .victory: return "★"
+                    case .celebrate: return "✨"
+                    case .danger: return "!"
+                    default: return nil
+                    }
+                }()
+                ZStack(alignment: .topTrailing) {
+                    custom
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(Circle())
+                        .accessibilityHidden(true)
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: max(9, size * 0.20), weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(mood == .danger ? Color.red : Color.orange, in: Capsule())
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }()
-            ZStack(alignment: .topTrailing) {
-                custom
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(Circle())
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: max(9, size * 0.20), weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(mood == .danger ? Color.red : Color.orange, in: Capsule())
-                        .offset(x: 2, y: -2)
+            } else {
+                Canvas { context, canvasSize in
+                    let center = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.56)
+                    WingspanArtwork.drawCompanion(
+                        in: &context,
+                        world: world,
+                        center: center,
+                        size: min(canvasSize.width, canvasSize.height) * 0.92,
+                        mood: mood,
+                        aimAngleRadians: aimAngleRadians,
+                        time: 0,
+                        reduceMotion: reduceMotion
+                    )
                 }
+                .frame(width: size, height: size)
             }
+        }
+
+        if let accessibilityLabel {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityLabel)
         } else {
-            Canvas { context, canvasSize in
-                let center = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.56)
-                WingspanArtwork.drawCompanion(
-                    in: &context,
-                    world: world,
-                    center: center,
-                    size: min(canvasSize.width, canvasSize.height) * 0.92,
-                    mood: mood,
-                    aimAngleRadians: aimAngleRadians,
-                    time: 0,
-                    reduceMotion: reduceMotion
-                )
-            }
-            .frame(width: size, height: size)
+            content
+                .accessibilityHidden(true)
         }
     }
 }

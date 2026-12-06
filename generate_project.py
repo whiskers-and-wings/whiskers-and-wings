@@ -1,13 +1,23 @@
 """Dependency-free declarative Xcode project generator for Whiskers & Wings. Run with Python 3.
 Source of truth: this script plus Sources/. Never hand-edit WhiskersAndWings.xcodeproj/project.pbxproj.
 """
+from __future__ import annotations
+
 from pathlib import Path
 import argparse
 import hashlib
 import json
 
+MARKETING_VERSION = "0.3.0"
 
-def generate_project(root: Path) -> Path:
+
+def generate_project(
+    root: Path,
+    *,
+    team_id: str | None = None,
+    bundle_id: str = "local.whiskersandwings.app",
+    build_number: str = "1",
+) -> Path:
     objects: dict[str, str] = {}
 
     def uid(name: str) -> str:
@@ -133,9 +143,13 @@ def generate_project(root: Path) -> Path:
             "SWIFT_OPTIMIZATION_LEVEL": "-O" if conf == "Release" else "-Onone",
             "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
             "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym" if conf == "Release" else "dwarf",
-            "MARKETING_VERSION": "0.3.0",
-            "CURRENT_PROJECT_VERSION": "1",
+            "MARKETING_VERSION": MARKETING_VERSION,
+            "CURRENT_PROJECT_VERSION": str(build_number),
         }
+        if conf == "Debug":
+            settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "DEBUG"
+        if team_id:
+            settings["DEVELOPMENT_TEAM"] = team_id
         if assets_path.is_dir():
             settings["ASSETCATALOG_COMPILER_APPICON_NAME"] = "AppIcon"
         rendered = " ".join(f"{k} = {q(v)};" for k, v in settings.items())
@@ -149,7 +163,7 @@ def generate_project(root: Path) -> Path:
             obj(
                 "project:" + conf,
                 "isa = XCBuildConfiguration; buildSettings = { "
-                'CLANG_ENABLE_MODULES = YES; WHISKERS_APP_BUNDLE_IDENTIFIER = "local.whiskersandwings.app"; '
+                f"CLANG_ENABLE_MODULES = YES; WHISKERS_APP_BUNDLE_IDENTIFIER = {q(bundle_id)}; "
                 f"}}; name = {conf};",
             )
         )
@@ -200,8 +214,24 @@ def generate_project(root: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--team-id", default=None, help="Optional Apple Development Team ID")
+    parser.add_argument(
+        "--bundle-id",
+        default="local.whiskersandwings.app",
+        help="Default WHISKERS_APP_BUNDLE_IDENTIFIER in the generated project",
+    )
+    parser.add_argument(
+        "--build-number",
+        default="1",
+        help="CFBundleVersion / CURRENT_PROJECT_VERSION",
+    )
     args = parser.parse_args()
-    pbxproj = generate_project(args.root.resolve())
+    pbxproj = generate_project(
+        args.root.resolve(),
+        team_id=args.team_id,
+        bundle_id=args.bundle_id,
+        build_number=args.build_number,
+    )
     print(f"Generated {pbxproj.parent.name}")
 
 

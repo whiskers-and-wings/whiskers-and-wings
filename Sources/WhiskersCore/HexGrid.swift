@@ -131,22 +131,24 @@ public struct HexGrid: Equatable, Sendable {
         }
 
         // Full-grid fallback so snapping can never overwrite an occupied cell.
-        var fallback: (coord: HexCoord, distSq: Double)?
+        var fallbackSupported: (coord: HexCoord, distSq: Double)?
+        var fallbackAny: (coord: HexCoord, distSq: Double)?
         for row in 0...max(maxRow, maxSearchRow + 4) {
             let cols = columnCount(forRow: row)
             for col in 0..<cols {
                 let coord = HexCoord(row: row, col: col)
                 guard cells[coord] == nil else { continue }
                 let distSq = center(for: coord).distanceSquared(to: point)
-                if fallback == nil || distSq < fallback!.distSq {
-                    fallback = (coord, distSq)
+                if fallbackAny == nil || distSq < fallbackAny!.distSq {
+                    fallbackAny = (coord, distSq)
+                }
+                let supported = (row == 0) || neighbors(of: coord).contains(where: { cells[$0] != nil })
+                if supported && (fallbackSupported == nil || distSq < fallbackSupported!.distSq) {
+                    fallbackSupported = (coord, distSq)
                 }
             }
-            if let found = fallback {
-                return found.coord
-            }
         }
-        return nil
+        return fallbackSupported?.coord ?? fallbackAny?.coord
     }
 
     public func remainingColors() -> [BubbleColor] {

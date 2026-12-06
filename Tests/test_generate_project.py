@@ -1,6 +1,10 @@
-"""Verify declarative Xcode project generation is deterministic and complete."""
+"""Verify declarative Xcode project generation is deterministic and stock-Python compatible."""
+from __future__ import annotations
+
 from pathlib import Path
+import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -30,6 +34,61 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn('IPHONEOS_DEPLOYMENT_TARGET = "17.0"', first)
             self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "local.whiskersandwings.app"', first)
             self.assertIn('SWIFT_INCLUDE_PATHS = "\\"$(SRCROOT)/Sources/WhiskersAudioDSP/include\\""', first)
+            self.assertNotIn("DEVELOPMENT_TEAM", first)
+
+            configured = generate_project.generate_project(
+                temp_root,
+                team_id="TEAM123456",
+                bundle_id="com.example.whiskers",
+                build_number="7",
+            ).read_text(encoding="utf-8")
+            self.assertIn('DEVELOPMENT_TEAM = "TEAM123456"', configured)
+            self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "com.example.whiskers"', configured)
+            self.assertIn('CURRENT_PROJECT_VERSION = "7"', configured)
+
+    def test_stock_apple_python3_runs_generate_project_cli(self) -> None:
+        stock_python = Path("/usr/bin/python3")
+        if not stock_python.is_file():
+            self.skipTest("/usr/bin/python3 not present on this host")
+
+        with tempfile.TemporaryDirectory(prefix="whiskers-stock-py-") as tmp:
+            temp_root = Path(tmp)
+            shutil.copytree(ROOT / "Sources", temp_root / "Sources")
+            shutil.copy(ROOT / "PrivacyInfo.xcprivacy", temp_root / "PrivacyInfo.xcprivacy")
+            shutil.copy(ROOT / "iOS-Info.plist", temp_root / "iOS-Info.plist")
+
+            result = subprocess.run(
+                [
+                    str(stock_python),
+                    str(ROOT / "generate_project.py"),
+                    "--root",
+                    str(temp_root),
+                    "--team-id",
+                    "TEAM123456",
+                    "--bundle-id",
+                    "com.example.whiskers",
+                    "--build-number",
+                    "42",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            pbxproj = (temp_root / "WhiskersAndWings.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+            self.assertIn('DEVELOPMENT_TEAM = "TEAM123456"', pbxproj)
+            self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "com.example.whiskers"', pbxproj)
+            self.assertIn('CURRENT_PROJECT_VERSION = "42"', pbxproj)
+
+    def test_macos_info_plist_category_and_synced_marketing_version(self) -> None:
+        info = plistlib.loads((ROOT / "macOS-Info.plist").read_bytes())
+        self.assertEqual(
+            info.get("LSApplicationCategoryType"),
+            "public.app-category.puzzle-games",
+        )
+        self.assertEqual(
+            info.get("CFBundleShortVersionString"),
+            generate_project.MARKETING_VERSION,
+        )
 
 
 if __name__ == "__main__":

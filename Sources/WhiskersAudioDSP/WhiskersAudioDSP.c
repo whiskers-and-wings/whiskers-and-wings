@@ -8,6 +8,8 @@
 #define BUBBLE_RING_CAPACITY 64
 #define BUBBLE_RING_MASK (BUBBLE_RING_CAPACITY - 1)
 #define BUBBLE_MAX_VOICES 24
+#define BUBBLE_MAX_FADE_VOICES 8
+#define BUBBLE_STEAL_FADE_SEC 0.008f
 #define BUBBLE_TWO_PI 6.28318530717958647692f
 
 typedef struct SFXEvent {
@@ -30,6 +32,9 @@ typedef struct Voice {
     float noise_amount;
     float lp_state;
     float pan;
+    float last_l;
+    float last_r;
+    float fade_out_sec;
 } Voice;
 
 struct BubbleAudioSynth {
@@ -43,12 +48,18 @@ struct BubbleAudioSynth {
 
     /* Packed ambient state: bit 0 = enabled, bits 1..3 = world_theme (0..2). */
     _Atomic uint32_t ambient_packed;
+    /* Updated only by the audio thread at render time; queried lock-free via whiskers_dsp_is_silent. */
+    _Atomic bool render_silent;
+
     float ambient_gain;
     float ambient_phase[3];
     float ambient_lfo;
+    float declick_l;
+    float declick_r;
     int32_t steal_cursor;
 
     Voice voices[BUBBLE_MAX_VOICES];
+    Voice fading_voices[BUBBLE_MAX_FADE_VOICES];
 };
 
 static inline float flush_denormal(float x) {
@@ -97,6 +108,42 @@ static Voice *allocate_voice(BubbleAudioSynth *dsp) {
     return oldest;
 }
 
+static void retire_stolen_voice(BubbleAudioSynth *dsp, const Voice *stolen) {
+    if (!stolen->active || stolen->delay_sec > 0.0f || stolen->age_sec <= 0.0f) {
+        return;
+    }
+
+    int slot_idx = -1;
+    float smallest_remaining = BUBBLE_STEAL_FADE_SEC + 1.0f;
+    for (int i = 0; i < BUBBLE_MAX_FADE_VOICES; ++i) {
+        if (!dsp->fading_voices[i].active) {
+            slot_idx = i;
+            break;
+        }
+        if (dsp->fading_voices[i].fade_out_sec < smallest_remaining) {
+            smallest_remaining = dsp->fading_voices[i].fade_out_sec;
+            slot_idx = i;
+        }
+    }
+
+    if (slot_idx < 0) {
+        dsp->declick_l += stolen->last_l;
+        dsp->declick_r += stolen->last_r;
+        return;
+    }
+
+    Voice *slot = &dsp->fading_voices[slot_idx];
+    if (slot->active) {
+        /* Fold any displaced fade tail into the exponential declicker so even extreme bursts stay click-free. */
+        dsp->declick_l += slot->last_l;
+        dsp->declick_r += slot->last_r;
+    }
+
+    *slot = *stolen;
+    slot->active = true;
+    slot->fade_out_sec = BUBBLE_STEAL_FADE_SEC;
+}
+
 static void spawn_voice(
     BubbleAudioSynth *dsp,
     int32_t kind,
@@ -109,6 +156,9 @@ static void spawn_voice(
     float pan
 ) {
     Voice *v = allocate_voice(dsp);
+    if (v->active) {
+        retire_stolen_voice(dsp, v);
+    }
     memset(v, 0, sizeof(*v));
     v->active = true;
     v->kind = kind;
@@ -267,6 +317,7 @@ BubbleAudioSynth *bubble_audio_create(double sample_rate, uint32_t seed) {
     atomic_init(&dsp->ring_write, 0);
     atomic_init(&dsp->ring_read, 0);
     atomic_init(&dsp->ambient_packed, 0);
+    atomic_init(&dsp->render_silent, true);
     return dsp;
 }
 
@@ -297,6 +348,80 @@ void bubble_audio_set_ambient(BubbleAudioSynth *dsp, bool enabled, int32_t world
     atomic_store_explicit(&dsp->ambient_packed, packed, memory_order_release);
 }
 
+bool whiskers_dsp_is_silent(const WhiskersAudioDSP *dsp) {
+    if (!dsp) return true;
+    /* C11 atomic_load_explicit takes a non-const atomic pointer (relaxed in C17 DR 459). */
+    WhiskersAudioDSP *mutable_dsp = (WhiskersAudioDSP *)dsp;
+    uint32_t read_idx = atomic_load_explicit(&mutable_dsp->ring_read, memory_order_acquire);
+    uint32_t write_idx = atomic_load_explicit(&mutable_dsp->ring_write, memory_order_acquire);
+    if (write_idx != read_idx) {
+        return false;
+    }
+    uint32_t amb_packed = atomic_load_explicit(&mutable_dsp->ambient_packed, memory_order_acquire);
+    if ((amb_packed & 1u) != 0u) {
+        return false;
+    }
+    return atomic_load_explicit(&mutable_dsp->render_silent, memory_order_acquire);
+}
+
+static inline void render_voice_sample(
+    BubbleAudioSynth *dsp,
+    Voice *v,
+    float dt,
+    float lp_alpha,
+    float fade_scale,
+    float *mix_l,
+    float *mix_r
+) {
+    if (!v->active) return;
+
+    if (v->delay_sec > 0.0f) {
+        v->delay_sec -= dt;
+        v->last_l = 0.0f;
+        v->last_r = 0.0f;
+        return;
+    }
+
+    float t = v->age_sec / v->duration_sec;
+    if (t >= 1.0f) {
+        v->active = false;
+        v->last_l = 0.0f;
+        v->last_r = 0.0f;
+        return;
+    }
+
+    float attack = (v->age_sec < 0.004f) ? (v->age_sec / 0.004f) : 1.0f;
+    float release = expf(-4.6f * t) * (1.0f - t);
+    float env = attack * release;
+
+    float freq = v->start_freq + (v->end_freq - v->start_freq) * t;
+    v->phase += BUBBLE_TWO_PI * freq * dt;
+    if (v->phase >= BUBBLE_TWO_PI) v->phase -= BUBBLE_TWO_PI;
+    v->phase2 += BUBBLE_TWO_PI * (freq * 2.0f) * dt;
+    if (v->phase2 >= BUBBLE_TWO_PI) v->phase2 -= BUBBLE_TWO_PI;
+
+    float tone = sinf(v->phase) + 0.22f * sinf(v->phase2) * (1.0f - t);
+    float sample = tone;
+
+    if (v->noise_amount > 0.0f) {
+        float raw_noise = next_noise(dsp);
+        v->lp_state = flush_denormal(v->lp_state + lp_alpha * (raw_noise - v->lp_state));
+        sample = sample * (1.0f - v->noise_amount * 0.5f) + v->lp_state * v->noise_amount;
+    }
+
+    float out = sample * env * v->gain * fade_scale;
+    float pan_l = 0.70710678f * (1.0f - 0.5f * v->pan);
+    float pan_r = 0.70710678f * (1.0f + 0.5f * v->pan);
+    float out_l = out * pan_l;
+    float out_r = out * pan_r;
+    v->last_l = out_l;
+    v->last_r = out_r;
+    *mix_l += out_l;
+    *mix_r += out_r;
+
+    v->age_sec += dt;
+}
+
 void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32_t frame_count) {
     if (!left || !right || frame_count <= 0) return;
     if (!dsp) {
@@ -305,15 +430,19 @@ void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32
         return;
     }
 
-    /* Drain lock-free SPSC queue at block start. */
+    /* Drain lock-free SPSC queue at block start. Mark non-silent BEFORE publishing ring_read
+     * so whiskers_dsp_is_silent() cannot observe an empty queue paired with a stale silent flag. */
     uint32_t read_idx = atomic_load_explicit(&dsp->ring_read, memory_order_relaxed);
     uint32_t write_idx = atomic_load_explicit(&dsp->ring_write, memory_order_acquire);
-    while (read_idx != write_idx) {
-        SFXEvent ev = dsp->ring[read_idx & BUBBLE_RING_MASK];
-        read_idx += 1u;
-        trigger_event(dsp, ev);
+    if (read_idx != write_idx) {
+        atomic_store_explicit(&dsp->render_silent, false, memory_order_release);
+        while (read_idx != write_idx) {
+            SFXEvent ev = dsp->ring[read_idx & BUBBLE_RING_MASK];
+            read_idx += 1u;
+            trigger_event(dsp, ev);
+        }
+        atomic_store_explicit(&dsp->ring_read, read_idx, memory_order_release);
     }
-    atomic_store_explicit(&dsp->ring_read, read_idx, memory_order_release);
 
     uint32_t amb_packed = atomic_load_explicit(&dsp->ambient_packed, memory_order_acquire);
     bool amb_on = (amb_packed & 1u) != 0u;
@@ -331,6 +460,7 @@ void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32
     const float lp_alpha = 1.0f - expf(-BUBBLE_TWO_PI * 1400.0f * dt);
     const float amb_target = amb_on ? 0.036f : 0.0f;
     const float amb_smooth = 1.0f - expf(-dt / 0.12f);
+    const float declick_decay = expf(-dt / 0.004f);
 
     for (int32_t frame = 0; frame < frame_count; ++frame) {
         float mix_l = 0.0f;
@@ -356,49 +486,59 @@ void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32
         }
 
         for (int i = 0; i < BUBBLE_MAX_VOICES; ++i) {
-            Voice *v = &dsp->voices[i];
-            if (!v->active) continue;
+            render_voice_sample(dsp, &dsp->voices[i], dt, lp_alpha, 1.0f, &mix_l, &mix_r);
+        }
 
-            if (v->delay_sec > 0.0f) {
-                v->delay_sec -= dt;
+        for (int i = 0; i < BUBBLE_MAX_FADE_VOICES; ++i) {
+            Voice *fv = &dsp->fading_voices[i];
+            if (!fv->active) continue;
+            if (fv->fade_out_sec <= 0.0f) {
+                fv->active = false;
+                fv->last_l = 0.0f;
+                fv->last_r = 0.0f;
                 continue;
             }
-
-            float t = v->age_sec / v->duration_sec;
-            if (t >= 1.0f) {
-                v->active = false;
-                continue;
+            float fade_scale = fv->fade_out_sec / BUBBLE_STEAL_FADE_SEC;
+            if (fade_scale > 1.0f) fade_scale = 1.0f;
+            render_voice_sample(dsp, fv, dt, lp_alpha, fade_scale, &mix_l, &mix_r);
+            fv->fade_out_sec -= dt;
+            if (fv->fade_out_sec <= 0.0f) {
+                fv->active = false;
+                fv->last_l = 0.0f;
+                fv->last_r = 0.0f;
             }
+        }
 
-            float attack = (v->age_sec < 0.004f) ? (v->age_sec / 0.004f) : 1.0f;
-            float release = expf(-4.6f * t) * (1.0f - t);
-            float env = attack * release;
-
-            float freq = v->start_freq + (v->end_freq - v->start_freq) * t;
-            v->phase += BUBBLE_TWO_PI * freq * dt;
-            if (v->phase >= BUBBLE_TWO_PI) v->phase -= BUBBLE_TWO_PI;
-            v->phase2 += BUBBLE_TWO_PI * (freq * 2.0f) * dt;
-            if (v->phase2 >= BUBBLE_TWO_PI) v->phase2 -= BUBBLE_TWO_PI;
-
-            float tone = sinf(v->phase) + 0.22f * sinf(v->phase2) * (1.0f - t);
-            float sample = tone;
-
-            if (v->noise_amount > 0.0f) {
-                float raw_noise = next_noise(dsp);
-                v->lp_state = flush_denormal(v->lp_state + lp_alpha * (raw_noise - v->lp_state));
-                sample = sample * (1.0f - v->noise_amount * 0.5f) + v->lp_state * v->noise_amount;
-            }
-
-            float out = sample * env * v->gain;
-            float pan_l = 0.70710678f * (1.0f - 0.5f * v->pan);
-            float pan_r = 0.70710678f * (1.0f + 0.5f * v->pan);
-            mix_l += out * pan_l;
-            mix_r += out * pan_r;
-
-            v->age_sec += dt;
+        if (dsp->declick_l != 0.0f || dsp->declick_r != 0.0f) {
+            mix_l += dsp->declick_l;
+            mix_r += dsp->declick_r;
+            dsp->declick_l = flush_denormal(dsp->declick_l * declick_decay);
+            dsp->declick_r = flush_denormal(dsp->declick_r * declick_decay);
+            if (fabsf(dsp->declick_l) < 1e-6f) dsp->declick_l = 0.0f;
+            if (fabsf(dsp->declick_r) < 1e-6f) dsp->declick_r = 0.0f;
         }
 
         left[frame] = flush_denormal(soft_limit(mix_l));
         right[frame] = flush_denormal(soft_limit(mix_r));
     }
+
+    bool any_active = amb_on || (dsp->ambient_gain > 1e-6f) ||
+                      (dsp->declick_l != 0.0f) || (dsp->declick_r != 0.0f);
+    if (!any_active) {
+        for (int i = 0; i < BUBBLE_MAX_VOICES; ++i) {
+            if (dsp->voices[i].active) {
+                any_active = true;
+                break;
+            }
+        }
+    }
+    if (!any_active) {
+        for (int i = 0; i < BUBBLE_MAX_FADE_VOICES; ++i) {
+            if (dsp->fading_voices[i].active) {
+                any_active = true;
+                break;
+            }
+        }
+    }
+    atomic_store_explicit(&dsp->render_silent, !any_active, memory_order_release);
 }

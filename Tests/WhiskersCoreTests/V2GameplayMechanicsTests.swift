@@ -87,7 +87,211 @@ final class V2GameplayMechanicsTests: XCTestCase {
         }
         XCTAssertNotNil(resolution)
         XCTAssertTrue(resolution!.fireballPierced)
+        XCTAssertFalse(resolution!.didSnap, "Fireball pierces through to ceiling and never snaps onto the grid")
         XCTAssertGreaterThanOrEqual(resolution!.popped.count, 5, "Fireball should pierce through multiple rows")
+    }
+
+    func testFireballActivationPreservesHeldBombInQueue() {
+        let stage = StageDefinition(
+            id: 25,
+            world: .songbirdCanopy,
+            stageInWorld: 5,
+            name: "Fireball Queue Preservation",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: true,
+            specialProbability: 0.14,
+            parShots: 20,
+            layout: [
+                HexCoord(row: 0, col: 0): .color(.blue),
+                HexCoord(row: 0, col: 5): .color(.red),
+                HexCoord(row: 1, col: 5): .color(.green),
+                HexCoord(row: 0, col: 10): .color(.yellow),
+            ],
+            palette: [.red, .blue, .green, .yellow],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 11, initialBubble: .bomb)
+        let originalNext = engine.nextBubble
+
+        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
+        XCTAssertTrue(engine.activateFireball())
+        XCTAssertEqual(engine.currentBubble, .fireball)
+        XCTAssertEqual(engine.nextBubble, .bomb, "Held Bomb must be pushed into nextBubble instead of discarded")
+        XCTAssertEqual(engine.upcomingBubble, originalNext, "Previous nextBubble must shift into upcomingBubble")
+
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        var resolution: ShotResolution?
+        for _ in 0..<240 {
+            if let res = engine.step(dt: 1.0 / 60.0) {
+                resolution = res
+                break
+            }
+        }
+        XCTAssertNotNil(resolution)
+        XCTAssertTrue(resolution!.fireballPierced)
+        XCTAssertFalse(resolution!.didSnap)
+        XCTAssertEqual(engine.status, .ready)
+        XCTAssertEqual(engine.currentBubble, .bomb, "Held Bomb must return to currentBubble after Fireball resolves")
+    }
+
+    func testEngineIceCracksOnAdjacentPopAndPopsOnFollowUpShot() {
+        let stage = StageDefinition(
+            id: 14,
+            world: .sunlitCatLoft,
+            stageInWorld: 4,
+            name: "Engine Ice Thaw",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 12,
+            layout: [
+                HexCoord(row: 0, col: 0): .color(.green), // keep stage alive after red pop
+                HexCoord(row: 0, col: 4): .color(.red),
+                HexCoord(row: 0, col: 5): .color(.red),
+                HexCoord(row: 0, col: 6): .ice(.blue),
+                HexCoord(row: 0, col: 7): .color(.blue),
+            ],
+            palette: [.red, .blue, .green],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 77, initialBubble: .color(.red))
+
+        // Shot 1: fire straight up into (0,4)/(0,5) red pair -> snaps at (1,4), pops 3 reds, cracks (0,6) ice!
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        var res1: ShotResolution?
+        for _ in 0..<240 {
+            if let res = engine.step(dt: 1.0 / 60.0) {
+                res1 = res
+                break
+            }
+        }
+        XCTAssertNotNil(res1)
+        XCTAssertTrue(res1!.didSnap)
+        XCTAssertEqual(res1!.popped.count, 3)
+        XCTAssertEqual(res1!.crackedIce.map(\.coord), [HexCoord(row: 0, col: 6)])
+        XCTAssertEqual(engine.grid.bubble(at: HexCoord(row: 0, col: 6)), .color(.blue))
+
+        // Shot 2: fire a blue bubble into the thawed (0,6) + (0,7) pair and verify the thawed bubble now pops!
+        let followUpStage = StageDefinition(
+            id: 14,
+            world: .sunlitCatLoft,
+            stageInWorld: 4,
+            name: "Engine Ice Pop After Thaw",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 12,
+            layout: engine.grid.cells,
+            palette: [.blue, .green],
+            objective: .clearAll
+        )
+        var followUpEngine = GameEngine(customStage: followUpStage, seed: 78, initialBubble: .color(.blue))
+        let targetCenter = followUpEngine.grid.center(for: HexCoord(row: 0, col: 6))
+        let angleToThawed = Ballistics.aimAngle(from: HexGrid.launcherOrigin, toward: targetCenter)!
+        followUpEngine.setAimAngle(angleToThawed)
+        XCTAssertTrue(followUpEngine.fire())
+        var res2: ShotResolution?
+        for _ in 0..<240 {
+            if let res = followUpEngine.step(dt: 1.0 / 60.0) {
+                res2 = res
+                break
+            }
+        }
+        XCTAssertNotNil(res2)
+        XCTAssertTrue(res2!.didSnap)
+        XCTAssertEqual(res2!.popped.count, 3)
+        XCTAssertTrue(res2!.popped.map(\.coord).contains(HexCoord(row: 0, col: 6)))
+        XCTAssertNil(followUpEngine.grid.bubble(at: HexCoord(row: 0, col: 6)))
+    }
+
+    func testEngineLightningDirectContactCascadesAcrossAdjacentRows() {
+        let stage = StageDefinition(
+            id: 20,
+            world: .sunlitCatLoft,
+            stageInWorld: 10,
+            name: "Engine Lightning Cascade",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 12,
+            layout: [
+                // Keep a top-row anchor on col 0 so board isn't emptied
+                HexCoord(row: 0, col: 0): .color(.green),
+                HexCoord(row: 0, col: 5): .color(.blue),
+                // Row 1: Stone + Ice + Lightning adjacent to Row 2's Lightning chain
+                HexCoord(row: 1, col: 0): .stone,
+                HexCoord(row: 1, col: 4): .lightning,
+                HexCoord(row: 1, col: 5): .ice(.yellow),
+                // Row 2: Lightning at (2, 5) adjacent to (1, 4) and (1, 5), plus Stone at (2, 0)
+                HexCoord(row: 2, col: 0): .stone,
+                HexCoord(row: 2, col: 5): .lightning,
+            ],
+            palette: [.red, .blue, .green, .yellow],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 33, initialBubble: .color(.red))
+
+        // Fire straight up into (2,5) Lightning -> triggers row 2 AND cascades into row 1 Lightning at (1,4)!
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        var resolution: ShotResolution?
+        for _ in 0..<240 {
+            if let res = engine.step(dt: 1.0 / 60.0) {
+                resolution = res
+                break
+            }
+        }
+        XCTAssertNotNil(resolution)
+        XCTAssertTrue(resolution!.didSnap)
+        XCTAssertEqual(resolution!.lightningRows, [1, 2], "Lightning must cascade into adjacent-row (r±1) Lightning tiles")
+        let poppedCoords = Set(resolution!.popped.map(\.coord))
+        XCTAssertTrue(poppedCoords.contains(HexCoord(row: 2, col: 0)), "Row 2 Stone must be cleared by Lightning")
+        XCTAssertTrue(poppedCoords.contains(HexCoord(row: 1, col: 0)), "Row 1 Stone must be cleared by chained Lightning")
+        XCTAssertTrue(poppedCoords.contains(HexCoord(row: 1, col: 5)), "Row 1 Ice must be cleared by chained Lightning")
+    }
+
+    func testEngineFireballTriggersLightningCascade() {
+        let stage = StageDefinition(
+            id: 20,
+            world: .sunlitCatLoft,
+            stageInWorld: 10,
+            name: "Engine Fireball Lightning",
+            shotsPerCeilingDrop: 10,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 12,
+            layout: [
+                HexCoord(row: 0, col: 0): .color(.green),
+                HexCoord(row: 0, col: 5): .color(.blue),
+                HexCoord(row: 1, col: 1): .stone,
+                HexCoord(row: 1, col: 4): .lightning,
+                HexCoord(row: 2, col: 2): .ice(.purple),
+                HexCoord(row: 2, col: 5): .lightning,
+            ],
+            palette: [.red, .blue, .green, .purple],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: stage, seed: 44, initialBubble: .color(.red))
+        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
+        XCTAssertTrue(engine.activateFireball())
+
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        var resolution: ShotResolution?
+        for _ in 0..<240 {
+            if let res = engine.step(dt: 1.0 / 60.0) {
+                resolution = res
+                break
+            }
+        }
+        XCTAssertNotNil(resolution)
+        XCTAssertTrue(resolution!.fireballPierced)
+        XCTAssertFalse(resolution!.didSnap)
+        XCTAssertEqual(resolution!.lightningRows, [1, 2])
+        XCTAssertNil(engine.grid.bubble(at: HexCoord(row: 1, col: 1)))
+        XCTAssertNil(engine.grid.bubble(at: HexCoord(row: 2, col: 2)))
     }
 
     func testDailyChallengeIsDeterministicAndAnchored() {
@@ -141,10 +345,11 @@ final class V2GameplayMechanicsTests: XCTestCase {
         XCTAssertEqual(mutable.activeDailyStreak(asOf: "2026-12-06"), 2)
         XCTAssertEqual(mutable.activeDailyStreak(asOf: "2026-12-07"), 2)
         XCTAssertEqual(mutable.activeDailyStreak(asOf: "2026-12-08"), 0)
-        // Out-of-order past date must not regress active streak
-        mutable.recordDailyWin(dateKey: "2026-12-04", score: 1900)
+        // Same-day replay must not double-count active streak
+        mutable.recordDailyWin(dateKey: "2026-12-06", score: 1900)
         XCTAssertEqual(mutable.dailyStreak, 2)
         XCTAssertEqual(mutable.lastCompletedDailyKey, "2026-12-06")
+        XCTAssertEqual(mutable.dailyBestScores["2026-12-06"], 3100)
 
         let v1PrefsJSON = Data("""
         {"soundEnabled":true,"hapticsEnabled":false,"colorblindMode":"highContrast","unlockAllStages":true}

@@ -27,6 +27,7 @@ typedef enum BubbleSFXKind {
 } BubbleSFXKind;
 
 typedef struct BubbleAudioSynth BubbleAudioSynth;
+typedef BubbleAudioSynth WhiskersAudioDSP;
 
 /// Allocates and initializes a preallocated, real-time-safe SFX + ambient synthesizer.
 BubbleAudioSynth *bubble_audio_create(double sample_rate, uint32_t seed);
@@ -39,6 +40,10 @@ bool bubble_audio_enqueue(BubbleAudioSynth *dsp, BubbleSFXKind kind, int32_t par
 
 /// Lock-free toggle for the optional whisper-soft world-tuned procedural ambient pad.
 void bubble_audio_set_ambient(BubbleAudioSynth *dsp, bool enabled, int32_t world_theme);
+
+/// Lock-free silence query (any thread). Returns true when no events are queued,
+/// no voices or fade-outs are active, and the ambient pad gain is effectively silent.
+bool whiskers_dsp_is_silent(const WhiskersAudioDSP *dsp);
 
 /// Real-time-safe stereo render callback (audio thread). Zero allocations, zero locks.
 void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32_t frame_count);
