@@ -40,12 +40,15 @@ public enum Ballistics {
 
     /// Traces the projectile path from `origin` with up to `maxBounces` wall reflections,
     /// stopping on the first bubble hit (unless `piercing == true`), ceiling hit, or exceeding `maxBounces`.
+    /// When `bubbleKind` is provided for a non-piercing shot, predicts the exact landing hex cell
+    /// and any board cluster (`>= 3` match or bomb blast) it would trigger.
     public static func computeAimGuide(
         grid: HexGrid,
         origin: Point2D,
         angleRadians: Double,
         maxBounces: Int = 1,
-        piercing: Bool = false
+        piercing: Bool = false,
+        bubbleKind: BubbleKind? = nil
     ) -> AimGuide {
         let clamped = clampAngle(radians: angleRadians)
         var pos = origin
@@ -61,6 +64,35 @@ public enum Ballistics {
 
         let stepDist = 0.08
         let maxSteps = 1800
+
+        func finish(hitPoint: Point2D?, hitBoardOrCeiling: Bool) -> AimGuide {
+            if let hitPoint {
+                points.append(hitPoint)
+            }
+            guard !piercing, hitBoardOrCeiling, let kind = bubbleKind, let terminal = points.last else {
+                return AimGuide(points: points, bounced: bounces > 0)
+            }
+            let snapCoord = grid.nearestEmptyCoord(to: terminal)
+            var matched = Set<HexCoord>()
+            if let snapCoord {
+                var previewGrid = grid
+                previewGrid.set(kind, at: snapCoord)
+                if kind == .bomb {
+                    matched = previewGrid.bombBlastCoords(around: snapCoord).subtracting([snapCoord])
+                } else {
+                    let cluster = previewGrid.matchingCluster(from: snapCoord)
+                    if !cluster.isEmpty {
+                        matched = cluster.subtracting([snapCoord])
+                    }
+                }
+            }
+            return AimGuide(
+                points: points,
+                bounced: bounces > 0,
+                predictedSnapCoord: snapCoord,
+                predictedMatchCoords: matched
+            )
+        }
 
         for _ in 0..<maxSteps {
             var nextX = pos.x + dirX * stepDist
@@ -80,8 +112,7 @@ public enum Ballistics {
 
             if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
                 let hit = Point2D(x: pos.x + (nextX - pos.x) * cFrac, y: ceilingStopY)
-                points.append(hit)
-                return AimGuide(points: points, bounced: bounces > 0)
+                return finish(hitPoint: hit, hitBoardOrCeiling: true)
             }
 
             var segmentOrigin = pos
@@ -89,7 +120,7 @@ public enum Ballistics {
                 let wallPoint = Point2D(x: minX, y: pos.y + (nextY - pos.y) * wFrac)
                 points.append(wallPoint)
                 if bounces >= maxBounces {
-                    return AimGuide(points: points, bounced: bounces > 0)
+                    return finish(hitPoint: nil, hitBoardOrCeiling: false)
                 }
                 bounces += 1
                 dirX = abs(dirX)
@@ -99,7 +130,7 @@ public enum Ballistics {
                 let wallPoint = Point2D(x: maxX, y: pos.y + (nextY - pos.y) * wFrac)
                 points.append(wallPoint)
                 if bounces >= maxBounces {
-                    return AimGuide(points: points, bounced: bounces > 0)
+                    return finish(hitPoint: nil, hitBoardOrCeiling: false)
                 }
                 bounces += 1
                 dirX = -abs(dirX)
@@ -111,20 +142,17 @@ public enum Ballistics {
                 let denom = nextY - segmentOrigin.y
                 let frac = abs(denom) < 1e-12 ? 1.0 : max(0.0, min(1.0, (ceilingStopY - segmentOrigin.y) / denom))
                 let hit = Point2D(x: segmentOrigin.x + (nextX - segmentOrigin.x) * frac, y: ceilingStopY)
-                points.append(hit)
-                return AimGuide(points: points, bounced: bounces > 0)
+                return finish(hitPoint: hit, hitBoardOrCeiling: true)
             }
 
             let candidate = Point2D(x: nextX, y: nextY)
             if !piercing && centers.contains(where: { $0.distanceSquared(to: candidate) <= collisionDistanceSquared }) {
-                points.append(candidate)
-                return AimGuide(points: points, bounced: bounces > 0)
+                return finish(hitPoint: candidate, hitBoardOrCeiling: true)
             }
             pos = candidate
         }
 
-        points.append(pos)
-        return AimGuide(points: points, bounced: bounces > 0)
+        return finish(hitPoint: pos, hitBoardOrCeiling: false)
     }
 
     /// Advances an active normal/special projectile across `dt` seconds using substeps to prevent tunneling.
@@ -151,17 +179,39 @@ public enum Ballistics {
         let centers = grid.cells.keys.map { grid.center(for: $0) }
 
         for _ in 0..<substeps {
-            var nx = projectile.position.x + projectile.velocity.dx * subDt
-            let ny = projectile.position.y + projectile.velocity.dy * subDt
+            let prevX = projectile.position.x
+            let prevY = projectile.position.y
+            var nx = prevX + projectile.velocity.dx * subDt
+            let ny = prevY + projectile.velocity.dy * subDt
+
+            // Check whether ceiling hit occurs before wall reflection within this substep (matches computeAimGuide).
+            let ceilingFrac: Double? = (ny <= ceilingStopY && ny < prevY)
+                ? max(0.0, min(1.0, (ceilingStopY - prevY) / (ny - prevY)))
+                : nil
+            let leftWallFrac: Double? = (nx < minX && nx < prevX)
+                ? max(0.0, min(1.0, (minX - prevX) / (nx - prevX)))
+                : nil
+            let rightWallFrac: Double? = (nx > maxX && nx > prevX)
+                ? max(0.0, min(1.0, (maxX - prevX) / (nx - prevX)))
+                : nil
+            let wallFrac = leftWallFrac ?? rightWallFrac
+
+            if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
+                let hitX = max(minX, min(maxX, prevX + (nx - prevX) * cFrac))
+                projectile.position = Point2D(x: hitX, y: ceilingStopY)
+                return true
+            }
 
             if nx < minX {
                 nx = 2.0 * minX - nx
                 projectile.velocity.dx = abs(projectile.velocity.dx)
                 projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
             } else if nx > maxX {
                 nx = 2.0 * maxX - nx
                 projectile.velocity.dx = -abs(projectile.velocity.dx)
                 projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
             }
 
             if ny <= ceilingStopY {
@@ -206,17 +256,44 @@ public enum Ballistics {
         let cellEntries: [(coord: HexCoord, center: Point2D)] = grid.cells.keys.map { ($0, grid.center(for: $0)) }
 
         for _ in 0..<substeps {
-            var nx = projectile.position.x + projectile.velocity.dx * subDt
-            let ny = projectile.position.y + projectile.velocity.dy * subDt
+            let prevX = projectile.position.x
+            let prevY = projectile.position.y
+            var nx = prevX + projectile.velocity.dx * subDt
+            let ny = prevY + projectile.velocity.dy * subDt
+
+            let ceilingFrac: Double? = (ny <= ceilingStopY && ny < prevY)
+                ? max(0.0, min(1.0, (ceilingStopY - prevY) / (ny - prevY)))
+                : nil
+            let leftWallFrac: Double? = (nx < minX && nx < prevX)
+                ? max(0.0, min(1.0, (minX - prevX) / (nx - prevX)))
+                : nil
+            let rightWallFrac: Double? = (nx > maxX && nx > prevX)
+                ? max(0.0, min(1.0, (maxX - prevX) / (nx - prevX)))
+                : nil
+            let wallFrac = leftWallFrac ?? rightWallFrac
+
+            if let cFrac = ceilingFrac, (wallFrac == nil || cFrac <= wallFrac!) {
+                let hitX = max(minX, min(maxX, prevX + (nx - prevX) * cFrac))
+                let hitPos = Point2D(x: hitX, y: ceilingStopY)
+                for entry in cellEntries where !hitSet.contains(entry.coord) {
+                    if entry.center.distanceSquared(to: hitPos) <= fireballDistanceSquared {
+                        hitSet.insert(entry.coord)
+                    }
+                }
+                projectile.position = hitPos
+                return (hitSet.sorted(), true)
+            }
 
             if nx < minX {
                 nx = 2.0 * minX - nx
                 projectile.velocity.dx = abs(projectile.velocity.dx)
                 projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
             } else if nx > maxX {
                 nx = 2.0 * maxX - nx
                 projectile.velocity.dx = -abs(projectile.velocity.dx)
                 projectile.bouncedOnLastStep = true
+                projectile.bouncedDuringFlight = true
             }
 
             let nextPos = Point2D(x: nx, y: max(ceilingStopY, ny))

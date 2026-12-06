@@ -3,45 +3,61 @@ import SwiftUI
 import WhiskersCore
 #endif
 
+/// Wingspan-inspired Sanctuary Home screen featuring an illustrated habitat hero panorama,
+/// daily naturalist whisper, prominent Continue Stage CTA, 2-up Daily/Endless cards,
+/// and a clean bottom navigation dock for Sanctuary, Worlds, Field Guide & Settings.
 struct HomeView: View {
     @ObservedObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let todayKey = DailyChallenge.todayDateKey()
         let todayBest = appState.progress.dailyBestScores[todayKey]
         let activeStreak = appState.progress.activeDailyStreak(asOf: todayKey)
+        let dailyFact = AnimalFactCatalog.dailyFact(forDateKey: todayKey)
         let factsCount = appState.progress.discoveredFactIds(unlockAll: appState.preferences.unlockAllStages).count
+        let visitorsCount = SanctuaryCatalog.animals.filter {
+            appState.progress.isAnimalUnlocked($0.id, unlockAll: appState.preferences.unlockAllStages)
+        }.count
+        let nextStage = StageCatalog.stage(id: appState.progress.highestUnlockedStage)
+        let companion = appState.activeCompanion
+        let world = nextStage?.world ?? .redPandaGrove
+        let accent = BubblePalette.worldAccent(for: world)
 
-        return ScrollView {
-            VStack(spacing: 20) {
-                VStack(spacing: 10) {
-                    heroCompanions
-                    Text("Whiskers & Wings")
-                        .font(.system(.largeTitle, design: .serif, weight: .bold))
-                        .multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Red Pandas · Cats · Songbirds")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.top, 14)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    // 1. Living Sanctuary Hero Panorama
+                    sanctuaryHeroCard(
+                        world: world,
+                        companion: companion,
+                        visitorsCount: visitorsCount,
+                        dailyFact: dailyFact,
+                        accent: accent
+                    )
 
-                VStack(spacing: 12) {
-                    // Primary Puzzle Play CTA
+                    // 2. Primary Puzzle Play CTA
                     Button {
                         appState.startNextAvailablePuzzle()
                     } label: {
-                        HStack {
+                        HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Play Stage \(appState.progress.highestUnlockedStage)")
                                     .font(.title3.weight(.bold))
-                                if let stage = StageCatalog.stage(id: appState.progress.highestUnlockedStage) {
+                                if let stage = nextStage {
                                     Text("\(stage.world.title) · \(stage.name)")
                                         .font(.subheadline)
                                         .opacity(0.92)
+                                    if stage.objective != .clearAll {
+                                        Text(stage.objective.badgeTitle)
+                                            .font(.caption2.weight(.bold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(Color.white.opacity(0.20), in: Capsule())
+                                            .padding(.top, 2)
+                                    }
                                 }
                             }
                             Spacer()
@@ -63,188 +79,273 @@ struct HomeView: View {
                             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                         )
                         .foregroundStyle(.white)
+                        .shadow(color: accent.opacity(0.26), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Play Stage \(appState.progress.highestUnlockedStage)")
+                    .accessibilityElement(children: .combine)
 
-                    // Daily Seeded Challenge (#10)
-                    Button {
-                        appState.startDailyChallenge(dateKey: todayKey)
-                    } label: {
-                        HStack {
-                            Image(systemName: todayBest != nil ? "checkmark.seal.fill" : "calendar")
-                                .font(.title3)
-                                .foregroundStyle(Color(red: 0.86, green: 0.52, blue: 0.12))
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Daily Challenge")
-                                    .font(.headline)
-                                if let best = todayBest {
-                                    Text("Cleared · Best \(best) · Streak \(activeStreak)d")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("\(todayKey) · Streak \(activeStreak)d")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
+                    // 3. Compact 2-Up Action Row (stacks cleanly at accessibility Dynamic Type sizes)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 12) {
+                            dailyCard(todayKey: todayKey, todayBest: todayBest, activeStreak: activeStreak)
+                            endlessCard
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(cardBorder)
+                    } else {
+                        HStack(spacing: 12) {
+                            dailyCard(todayKey: todayKey, todayBest: todayBest, activeStreak: activeStreak)
+                            endlessCard
+                        }
                     }
-                    .buttonStyle(.plain)
 
-                    // Field Guide (30 Verified Animal Facts)
-                    Button {
-                        appState.screen = .fieldGuide
-                    } label: {
-                        HStack {
-                            Image(systemName: "book.closed.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color(red: 0.22, green: 0.54, blue: 0.36))
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Field Guide")
-                                    .font(.headline)
-                                Text("\(factsCount) / \(AnimalFactCatalog.facts.count) Animal Facts Discovered")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
+                    // 4. Quick Sanctuary & Guide Progress Strip
+                    VStack(spacing: 10) {
+                        quickRowButton(
+                            icon: "pawprint.fill",
+                            tint: Color(red: 0.78, green: 0.34, blue: 0.16),
+                            title: "My Sanctuary",
+                            subtitle: "\(visitorsCount)/\(SanctuaryCatalog.animals.count) Visitors · Active: \(companion.name)"
+                        ) {
+                            appState.screen = .sanctuary
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(cardBorder)
-                    }
-                    .buttonStyle(.plain)
 
-                    // Worlds & Stages button
-                    Button {
-                        appState.screen = .worldSelect
-                    } label: {
-                        HStack {
-                            Image(systemName: "map.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color(red: 0.20, green: 0.54, blue: 0.78))
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Worlds & Stages")
-                                    .font(.headline)
-                                Text("3 Sanctuaries · \(appState.progress.totalStars) / 90 Stars")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
+                        quickRowButton(
+                            icon: "book.closed.fill",
+                            tint: Color(red: 0.22, green: 0.54, blue: 0.36),
+                            title: "Field Guide",
+                            subtitle: "\(factsCount)/\(AnimalFactCatalog.facts.count) Stage Notes · \(visitorsCount * 3)/\(SanctuaryCatalog.animals.reduce(0) { $0 + $1.facts.count }) Species Facts"
+                        ) {
+                            appState.screen = .fieldGuide
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(cardBorder)
-                    }
-                    .buttonStyle(.plain)
 
-                    // Endless Arcade button
-                    Button {
-                        appState.startEndless()
-                    } label: {
-                        HStack {
-                            Image(systemName: "infinity")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(Color(red: 0.84, green: 0.42, blue: 0.16))
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Endless Arcade")
-                                    .font(.headline)
-                                Text(
-                                    appState.progress.endlessHighScore > 0
-                                        ? "Best Score: \(appState.progress.endlessHighScore)"
-                                        : "Seeded survival · Beat your best"
-                                )
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
+                        quickRowButton(
+                            icon: "map.fill",
+                            tint: Color(red: 0.20, green: 0.54, blue: 0.78),
+                            title: "Worlds & Stages",
+                            subtitle: "3 Sanctuaries · \(appState.progress.totalStars)/90 Stars"
+                        ) {
+                            appState.screen = .worldSelect
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(cardBorder)
                     }
-                    .buttonStyle(.plain)
-
-                    // Settings & Accessibility button
-                    Button {
-                        appState.screen = .settings
-                    } label: {
-                        HStack {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.title3)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Settings & Accessibility")
-                                    .font(.headline)
-                                Text("Sound, Ambient Pad, Symbols, Controls")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(cardBorder)
-                    }
-                    .buttonStyle(.plain)
                 }
-                .frame(maxWidth: 460)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 18)
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
+
+            // 5. Clean Bottom Navigation Dock
+            bottomNavigationDock
+        }
+    }
+
+    private func sanctuaryHeroCard(
+        world: WorldTheme,
+        companion: SanctuaryAnimal,
+        visitorsCount: Int,
+        dailyFact: AnimalFact,
+        accent: Color
+    ) -> some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                Button {
+                    appState.hearAnimalCall(companion)
+                } label: {
+                    AnimalPortraitView(animal: companion, mood: .idle, size: 68)
+                        .overlay(Circle().stroke(accent, lineWidth: 2.2))
+                        .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(companion.name) the \(companion.species), tap to hear call")
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Whiskers & Wings")
+                        .font(.system(.title, design: .serif, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Red Pandas · Cats · Songbirds")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                    Text("\(visitorsCount)/\(SanctuaryCatalog.animals.count) Sanctuary Visitors · \(appState.progress.totalStars) ★")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            // Today's Naturalist Whisper
+            VStack(alignment: .leading, spacing: 3) {
+                Text("FIELD WHISPER · \(dailyFact.title.uppercased())")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(accent)
+                Text(dailyFact.body)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                (colorScheme == .dark ? Color.black.opacity(0.32) : Color(red: 0.99, green: 0.98, blue: 0.94).opacity(0.88)),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
+        .padding(16)
+        .background {
+            ZStack {
+                cardSurface
+                if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
+                    backdrop
+                        .resizable()
+                        .scaledToFill()
+                        .opacity(colorScheme == .dark ? 0.28 : 0.44)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(accent.opacity(colorSchemeContrast == .increased ? 0.72 : 0.30), lineWidth: colorSchemeContrast == .increased ? 1.6 : 1.1)
+        )
+    }
+
+    private func dailyCard(todayKey: String, todayBest: Int?, activeStreak: Int) -> some View {
+        Button {
+            appState.startDailyChallenge(dateKey: todayKey)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: todayBest != nil ? "checkmark.seal.fill" : "calendar")
+                        .font(.title3)
+                        .foregroundStyle(Color(red: 0.86, green: 0.52, blue: 0.12))
+                    Spacer()
+                    Text("\(activeStreak)d")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.18), in: Capsule())
+                        .foregroundStyle(Color.orange)
+                        .accessibilityLabel("\(activeStreak) day streak")
+                }
+                Text("Daily Challenge")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(todayBest != nil ? "Best \(todayBest!)" : todayKey)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(cardBorder)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var endlessCard: some View {
+        Button {
+            appState.startEndless()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "infinity")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color(red: 0.84, green: 0.42, blue: 0.16))
+                    Spacer()
+                }
+                Text("Endless Arcade")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(
+                    appState.progress.endlessHighScore > 0
+                        ? "Best \(appState.progress.endlessHighScore)"
+                        : "Seeded survival"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(cardBorder)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func quickRowButton(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(tint)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(cardBorder)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var bottomNavigationDock: some View {
+        HStack(spacing: 4) {
+            dockTab(icon: "pawprint.fill", title: "Sanctuary") { appState.screen = .sanctuary }
+            dockTab(icon: "map.fill", title: "Worlds") { appState.screen = .worldSelect }
+            dockTab(icon: "book.closed.fill", title: "Guide") { appState.screen = .fieldGuide }
+            dockTab(icon: "slider.horizontal.3", title: "Settings") { appState.screen = .settings }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 540)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Divider()
         }
     }
 
-    private var heroCompanions: some View {
-        HStack(spacing: 14) {
-            companionMedallion(world: .redPandaGrove, size: 64)
-            companionMedallion(world: .sunlitCatLoft, size: 74)
-                .offset(y: -6)
-            companionMedallion(world: .songbirdCanopy, size: 64)
+    private func dockTab(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .accessibilityHidden(true)
-    }
-
-    private func companionMedallion(world: WorldTheme, size: CGFloat) -> some View {
-        let accent = BubblePalette.worldAccent(for: world)
-        return ZStack {
-            Circle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color(red: 0.99, green: 0.97, blue: 0.92))
-                .frame(width: size + 8, height: size + 8)
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 6, y: 3)
-            CompanionPortraitView(world: world, mood: .idle, size: size)
-            Circle()
-                .stroke(accent.opacity(0.55), lineWidth: 2)
-                .frame(width: size + 6, height: size + 6)
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private var cardSurface: Color {
-        colorScheme == .dark ? Color.white.opacity(0.09) : Color(red: 0.99, green: 0.98, blue: 0.94).opacity(0.90)
+        colorScheme == .dark ? Color.white.opacity(0.09) : Color(red: 0.99, green: 0.98, blue: 0.94).opacity(0.92)
     }
 
     private var cardBorder: some View {

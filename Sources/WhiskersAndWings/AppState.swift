@@ -6,6 +6,7 @@ import WhiskersCore
 
 public enum AppScreen: Equatable {
     case home
+    case sanctuary
     case worldSelect
     case fieldGuide
     case playing
@@ -27,6 +28,7 @@ public enum SoundEffectEvent: Equatable, Sendable {
     case fireball
     case iceCrack
     case lightning
+    case animalCall(world: WorldTheme, voiceIndex: Int)
 }
 
 public enum HapticEvent: Equatable, Sendable {
@@ -47,7 +49,16 @@ struct PopBurstEffect: Identifiable {
     let position: Point2D
     let color: Color
     var age: Double = 0
-    let duration: Double = 0.34
+    let duration: Double = 0.36
+}
+
+struct SnapRippleEffect: Identifiable {
+    let id = UUID()
+    let coord: HexCoord
+    let dx: Double
+    let dy: Double
+    var age: Double = 0
+    let duration: Double = 0.24
 }
 
 struct FallingBubbleEffect: Identifiable {
@@ -57,9 +68,10 @@ struct FallingBubbleEffect: Identifiable {
     var vy: Double
     let kind: BubbleKind
     let targetBucket: Int
+    var releaseDelay: Double = 0
     var landedInBucket: Bool = false
     var age: Double = 0
-    let duration: Double = 1.45
+    let duration: Double = 1.65
 }
 
 struct FloatingScoreEffect: Identifiable {
@@ -120,9 +132,13 @@ public final class AppState: ObservableObject {
     @Published public var isDragCancelled: Bool = false
     @Published public var companionMood: CompanionMood = .idle
     @Published public var lastUnlockedFact: AnimalFact?
+    @Published public var unlockToastAnimal: SanctuaryAnimal?
+    @Published public var lastUnlockedAnimals: [SanctuaryAnimal] = []
+    @Published public var activeMechanicTip: MechanicTip?
     @Published public var lastAccessibilityAnnouncement: String = ""
 
     @Published var popBursts: [PopBurstEffect] = []
+    @Published var snapRipples: [SnapRippleEffect] = []
     @Published var fallingBubbles: [FallingBubbleEffect] = []
     @Published var scoreCallouts: [FloatingScoreEffect] = []
     @Published var lightningBeams: [LightningBeamEffect] = []
@@ -139,28 +155,55 @@ public final class AppState: ObservableObject {
     private var lastFrameDate: Date?
     private var effectRng = DeterministicRNG(seed: 0xEFEC_7001)
     private var companionMoodTimer: Double = 0
+    private var unlockToastTimer: Double = 0
     private var burstCoordsDuringFlight: Set<HexCoord> = []
 
     public init(userDefaults: UserDefaults = .standard, initialScreen: AppScreen = .home) {
         self.userDefaults = userDefaults
         let loadedPrefs = GamePreferences.decode(from: userDefaults.data(forKey: GamePreferences.storageKey))
-        let loadedProgress = PlayerProgress.decode(from: userDefaults.data(forKey: PlayerProgress.storageKey))
+        var loadedProgress = PlayerProgress.decode(from: userDefaults.data(forKey: PlayerProgress.storageKey))
+        _ = loadedProgress.evaluateSanctuaryUnlocks()
         self.preferences = loadedPrefs
         self.progress = loadedProgress
-        self.engine = GameEngine(stageId: loadedProgress.highestUnlockedStage)
-        self.selectedWorld = StageCatalog.stage(id: loadedProgress.highestUnlockedStage)?.world ?? .redPandaGrove
+        let stage = StageCatalog.stage(id: loadedProgress.highestUnlockedStage) ?? StageCatalog.stages[0]
+        let comp = loadedProgress.activeCompanion(for: stage.world, unlockAll: loadedPrefs.unlockAllStages)
+        let trait = loadedPrefs.companionPerksEnabled ? comp.trait : nil
+        self.engine = GameEngine(stageId: stage.id, companionTrait: trait)
+        self.selectedWorld = stage.world
         self.screen = initialScreen
+    }
+
+    public var activeCompanion: SanctuaryAnimal {
+        let contextWorld = (screen == .playing) ? engine.worldTheme : activeWorldTheme
+        return progress.activeCompanion(for: contextWorld, unlockAll: preferences.unlockAllStages)
+    }
+
+    public func activeTrait(for world: WorldTheme) -> CompanionTrait? {
+        guard preferences.companionPerksEnabled else { return nil }
+        return progress.activeCompanion(for: world, unlockAll: preferences.unlockAllStages).trait
     }
 
     public var activeWorldTheme: WorldTheme {
         switch screen {
         case .playing:
             return engine.worldTheme
-        case .worldSelect, .fieldGuide:
+        case .worldSelect, .fieldGuide, .sanctuary:
             return selectedWorld
         case .home, .settings:
             return StageCatalog.stage(id: progress.highestUnlockedStage)?.world ?? .redPandaGrove
         }
+    }
+
+    public func selectCompanion(_ animal: SanctuaryAnimal) {
+        guard progress.isAnimalUnlocked(animal.id, unlockAll: preferences.unlockAllStages) else { return }
+        progress.selectedCompanionId = animal.id
+        saveProgress()
+        hearAnimalCall(animal)
+        announce("\(animal.name) the \(animal.species) is now your active companion.")
+    }
+
+    public func hearAnimalCall(_ animal: SanctuaryAnimal) {
+        emitSound(.animalCall(world: animal.world, voiceIndex: animal.voiceIndex))
     }
 
     public func savePreferences() {
@@ -172,11 +215,47 @@ public final class AppState: ObservableObject {
         userDefaults.set(progress.encode(), forKey: PlayerProgress.storageKey)
     }
 
+    public func dismissMechanicTip() {
+        guard let tip = activeMechanicTip else { return }
+        progress.markTipSeen(tip)
+        saveProgress()
+        activeMechanicTip = nil
+    }
+
+    private func triggerFirstEncounterTipIfNeeded() {
+        var candidate: MechanicTip?
+        switch engine.stageObjective {
+        case .rescueLanterns where !progress.seenMechanicTips.contains(.rescueLanterns):
+            candidate = .rescueLanterns
+        case .shotLimit where !progress.seenMechanicTips.contains(.shotLimit):
+            candidate = .shotLimit
+        default:
+            break
+        }
+        if candidate == nil {
+            let values = engine.grid.cells.values
+            if !progress.seenMechanicTips.contains(.ice),
+               values.contains(where: { if case .ice = $0 { return true }; return false }) {
+                candidate = .ice
+            } else if !progress.seenMechanicTips.contains(.lightning),
+                      values.contains(.lightning) {
+                candidate = .lightning
+            } else if !progress.seenMechanicTips.contains(.chameleon),
+                      values.contains(where: { if case .chameleon = $0 { return true }; return false }) {
+                candidate = .chameleon
+            }
+        }
+        activeMechanicTip = candidate
+    }
+
     public func startPuzzle(stageId: Int) {
-        engine = GameEngine(stageId: stageId)
+        let stageWorld = StageCatalog.stage(id: stageId)?.world ?? .redPandaGrove
+        engine = GameEngine(stageId: stageId, companionTrait: activeTrait(for: stageWorld))
         selectedWorld = engine.worldTheme
         lastUnlockedFact = nil
+        lastUnlockedAnimals = []
         resetTransientEffects()
+        triggerFirstEncounterTipIfNeeded()
         isPaused = false
         screen = .playing
         syncAmbient()
@@ -187,10 +266,13 @@ public final class AppState: ObservableObject {
     }
 
     public func startDailyChallenge(dateKey: String = DailyChallenge.todayDateKey()) {
-        engine = GameEngine(dailyDateKey: dateKey)
+        let stageWorld = DailyChallenge.stage(forDateKey: dateKey).world
+        engine = GameEngine(dailyDateKey: dateKey, companionTrait: activeTrait(for: stageWorld))
         selectedWorld = engine.worldTheme
         lastUnlockedFact = nil
+        lastUnlockedAnimals = []
         resetTransientEffects()
+        triggerFirstEncounterTipIfNeeded()
         isPaused = false
         screen = .playing
         syncAmbient()
@@ -200,8 +282,9 @@ public final class AppState: ObservableObject {
         let chosenSeed = seed ?? progress.lastEndlessSeed
         progress.lastEndlessSeed = chosenSeed
         saveProgress()
-        engine = GameEngine(endlessSeed: chosenSeed)
+        engine = GameEngine(endlessSeed: chosenSeed, companionTrait: activeTrait(for: .redPandaGrove))
         lastUnlockedFact = nil
+        lastUnlockedAnimals = []
         resetTransientEffects()
         isPaused = false
         screen = .playing
@@ -253,11 +336,10 @@ public final class AppState: ObservableObject {
 
     public func pokeCompanion() {
         guard !isPaused else { return }
+        let comp = activeCompanion
         setTransientCompanionMood(.celebrate, duration: 1.2)
-        emitSound(.swap)
-        let name = engine.worldTheme.companionName
-        let species = engine.worldTheme.companionSpecies
-        announce("\(name) the \(species) cheers you on!")
+        hearAnimalCall(comp)
+        announce("\(comp.name) the \(comp.species): \(comp.quip)")
     }
 
     public func nudgeAim(degrees deltaDegrees: Double) {
@@ -354,11 +436,25 @@ public final class AppState: ObservableObject {
             shakeTimeRemaining = max(0, shakeTimeRemaining - dt)
         }
 
+        if unlockToastTimer > 0 {
+            unlockToastTimer = max(0, unlockToastTimer - dt)
+            if unlockToastTimer == 0 {
+                unlockToastAnimal = nil
+            }
+        }
+
         if !popBursts.isEmpty {
             for index in popBursts.indices {
                 popBursts[index].age += dt
             }
             popBursts.removeAll { $0.age >= $0.duration }
+        }
+
+        if !snapRipples.isEmpty {
+            for index in snapRipples.indices {
+                snapRipples[index].age += dt
+            }
+            snapRipples.removeAll { $0.age >= $0.duration }
         }
 
         if !lightningBeams.isEmpty {
@@ -381,6 +477,10 @@ public final class AppState: ObservableObject {
             let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
             var bucketAudioThisFrame = 0
             for index in fallingBubbles.indices {
+                if fallingBubbles[index].releaseDelay > 0 {
+                    fallingBubbles[index].releaseDelay = max(0, fallingBubbles[index].releaseDelay - dt)
+                    continue
+                }
                 fallingBubbles[index].age += dt
                 fallingBubbles[index].vy += gravity * dt
                 let targetX = HexGrid.bucketCenterX(forIndex: fallingBubbles[index].targetBucket)
@@ -402,7 +502,10 @@ public final class AppState: ObservableObject {
                     fallingBubbles[index].landedInBucket = true
                     let bIdx = fallingBubbles[index].targetBucket
                     bucketFlashes.append(BucketFlashEffect(bucketIndex: bIdx))
-                    let pts = HexGrid.bucketValues[bIdx]
+                    let basePts = HexGrid.bucketValues[bIdx]
+                    let pts = (bIdx == 2 && engine.companionTrait == .wideCenterBucket)
+                        ? Int((Double(basePts) * 1.25).rounded())
+                        : basePts
                     scoreCallouts.append(
                         FloatingScoreEffect(
                             position: Point2D(x: HexGrid.bucketCenterX(forIndex: bIdx), y: HexGrid.bucketTopY - 0.6),
@@ -445,6 +548,21 @@ public final class AppState: ObservableObject {
     }
 
     private func handleShotResolution(_ resolution: ShotResolution, wasFireballReady: Bool) {
+        progress.recordShotResolution(resolution, runBankShots: engine.bankShotCount)
+        saveProgress()
+
+        // Tactile 1-ring hex neighbor impact ripple on snap
+        if !resolution.fireballPierced {
+            let originPos = resolution.snappedPosition
+            for neighbor in engine.grid.neighbors(of: resolution.snappedCoord) where engine.grid.bubble(at: neighbor) != nil {
+                let nPos = engine.grid.center(for: neighbor)
+                let vx = nPos.x - originPos.x
+                let vy = nPos.y - originPos.y
+                let len = max(0.001, hypot(vx, vy))
+                snapRipples.append(SnapRippleEffect(coord: neighbor, dx: vx / len, dy: vy / len))
+            }
+        }
+
         if resolution.bombDetonated {
             shakeTimeRemaining = 0.24
             emitSound(.bomb)
@@ -502,13 +620,15 @@ public final class AppState: ObservableObject {
                 let bucketIdx = idx < resolution.bucketHits.count
                     ? resolution.bucketHits[idx]
                     : HexGrid.bucketIndex(forX: dropped.position.x)
+                let stagger = min(0.30, Double(idx) * 0.025)
                 fallingBubbles.append(
                     FallingBubbleEffect(
                         position: dropped.position,
-                        vx: jitter * 5.0,
-                        vy: -4.5 - abs(jitter) * 3.5,
+                        vx: jitter * 4.6,
+                        vy: -4.2 - abs(jitter) * 3.0,
                         kind: dropped.kind,
-                        targetBucket: bucketIdx
+                        targetBucket: bucketIdx,
+                        releaseDelay: stagger
                     )
                 )
             }
@@ -517,6 +637,9 @@ public final class AppState: ObservableObject {
         let popOnlyScore = resolution.scoreAwarded - resolution.bucketBonus
         if popOnlyScore > 0 {
             var label = "+\(popOnlyScore)"
+            if resolution.bankShotMatch {
+                label = "BANK SHOT! " + label
+            }
             if resolution.comboCount >= 2 {
                 label += "  x\(String(format: "%.1f", GameEngine.comboMultiplier(forCombo: resolution.comboCount)))"
             }
@@ -526,11 +649,13 @@ public final class AppState: ObservableObject {
             scoreCallouts.append(
                 FloatingScoreEffect(
                     position: Point2D(
-                        x: min(HexGrid.boardWidth - 3.2, max(3.2, resolution.snappedPosition.x)),
+                        x: min(HexGrid.boardWidth - 4.2, max(4.2, resolution.snappedPosition.x)),
                         y: max(2.0, resolution.snappedPosition.y - 0.9)
                     ),
                     text: label,
-                    accent: resolution.dropBonus > 0 ? Color.orange : BubblePalette.accentColor(for: resolution.snappedKind)
+                    accent: resolution.bankShotMatch
+                        ? Color(red: 0.96, green: 0.64, blue: 0.14)
+                        : (resolution.dropBonus > 0 ? Color.orange : BubblePalette.accentColor(for: resolution.snappedKind))
                 )
             )
         }
@@ -543,6 +668,10 @@ public final class AppState: ObservableObject {
 
         // Concise VoiceOver summary of meaningful outcomes
         var announcementParts: [String] = []
+        if resolution.bankShotMatch {
+            setTransientCompanionMood(.celebrate, duration: 1.25)
+            announcementParts.insert("Bank shot!", at: 0)
+        }
         if !resolution.popped.isEmpty {
             announcementParts.append("Popped \(resolution.popped.count)")
         }
@@ -597,7 +726,8 @@ public final class AppState: ObservableObject {
             companionMood = .danger
             emitSound(.gameOver)
             emitHaptic(.lose)
-            announce("Board full. Final score \(engine.score).")
+            let outOfShots = engine.remainingShotBudget == 0 && !engine.grid.hasReachedDangerLine()
+            announce(outOfShots ? "Out of shots. Final score \(engine.score)." : "Board full. Final score \(engine.score).")
         case .ready, .firing:
             if case let .endless(seed) = engine.mode, engine.score > progress.endlessHighScore {
                 progress.recordEndlessScore(engine.score, seed: seed)
@@ -605,10 +735,31 @@ public final class AppState: ObservableObject {
             }
             if !wasFireballReady && engine.fireballReady {
                 announcementParts.append("Fireball ready")
+                if !progress.seenMechanicTips.contains(.fireball) {
+                    activeMechanicTip = .fireball
+                }
             }
             if !announcementParts.isEmpty {
                 announce(announcementParts.joined(separator: ", "))
             }
+        }
+
+        checkAndNotifySanctuaryUnlocks()
+    }
+
+    private func checkAndNotifySanctuaryUnlocks() {
+        let newlyIds = progress.evaluateSanctuaryUnlocks()
+        guard !newlyIds.isEmpty else { return }
+        saveProgress()
+        let unlocked = newlyIds.compactMap { SanctuaryCatalog.animal(id: $0) }
+        guard let first = unlocked.first else { return }
+        lastUnlockedAnimals.append(contentsOf: unlocked)
+        unlockToastAnimal = first
+        unlockToastTimer = 4.5
+        hearAnimalCall(first)
+        if engine.status != .won {
+            setTransientCompanionMood(.celebrate, duration: 1.8)
+            announce("New sanctuary visitor unlocked: \(first.name) the \(first.species)!")
         }
     }
 
@@ -655,6 +806,7 @@ public final class AppState: ObservableObject {
 
     private func resetTransientEffects() {
         popBursts.removeAll()
+        snapRipples.removeAll()
         fallingBubbles.removeAll()
         scoreCallouts.removeAll()
         lightningBeams.removeAll()
@@ -664,6 +816,9 @@ public final class AppState: ObservableObject {
         shakeTimeRemaining = 0
         companionMood = .idle
         companionMoodTimer = 0
+        unlockToastAnimal = nil
+        unlockToastTimer = 0
+        activeMechanicTip = nil
         isAimingDrag = false
         isDragCancelled = false
         lastFrameDate = nil

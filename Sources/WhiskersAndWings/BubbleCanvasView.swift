@@ -100,10 +100,11 @@ struct BubbleCanvasView: View {
                 }
 
                 // Hoisted outside TimelineView so interactive SwiftUI controls don't rebuild at 60Hz (#8)
+                // Companion stays perched permanently beside the launcher; Fireball has its own dedicated slot.
+                companionOverlay(layout: layout)
+
                 if appState.engine.fireballReady && appState.engine.status == .ready {
                     fireballOverlay(layout: layout)
-                } else {
-                    companionOverlay(layout: layout)
                 }
 
                 swapOverlay(layout: layout)
@@ -113,7 +114,8 @@ struct BubbleCanvasView: View {
 
     private var playfieldAccessibilityLabel: String {
         let world = appState.engine.worldTheme
-        return "Whiskers and Wings playfield in \(world.title) with \(world.companionName) the \(world.companionSpecies)"
+        let comp = appState.activeCompanion
+        return "Whiskers and Wings playfield in \(world.title) with \(comp.name) the \(comp.species)"
     }
 
     private var playfieldAccessibilityValue: String {
@@ -127,17 +129,17 @@ struct BubbleCanvasView: View {
 
     private func companionOverlay(layout: BoardLayout) -> some View {
         let pos = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 6.3, y: HexGrid.launcherOrigin.y - 0.55)
+            Point2D(x: HexGrid.launcherOrigin.x - 6.8, y: HexGrid.launcherOrigin.y - 0.55)
         )
-        let avatarSize = min(max(34, layout.scale * 2.55), 54)
-        let world = appState.engine.worldTheme
+        let avatarSize = min(max(36, layout.scale * 2.65), 56)
+        let companion = appState.activeCompanion
         let mood = appState.companionMood
         let ringColor: Color = {
             switch mood {
             case .celebrate, .victory: return Color.orange
             case .danger: return Color.red
-            case .swap: return BubblePalette.worldAccent(for: world)
-            case .idle, .aiming: return BubblePalette.worldAccent(for: world).opacity(0.65)
+            case .swap: return BubblePalette.worldAccent(for: companion.world)
+            case .idle, .aiming: return BubblePalette.worldAccent(for: companion.world).opacity(0.75)
             }
         }()
         let emoteBadge: String? = {
@@ -150,12 +152,14 @@ struct BubbleCanvasView: View {
             }
         }()
         let scale: CGFloat = (!reduceMotion && (mood == .celebrate || mood == .victory)) ? 1.12 : 1.0
+        let aimTiltDeg: Double = reduceMotion ? 0 : ((appState.engine.aimAngleRadians - .pi * 0.5) * -9.0)
+        let hopY: CGFloat = (!reduceMotion && (mood == .celebrate || mood == .victory)) ? -4.0 : 0.0
 
         return Button {
             appState.pokeCompanion()
         } label: {
             ZStack(alignment: .topTrailing) {
-                if let custom = ArtAssets.image(named: world.companionAssetName) {
+                if let custom = ArtAssets.image(named: companion.assetName) {
                     custom
                         .resizable()
                         .scaledToFill()
@@ -163,8 +167,11 @@ struct BubbleCanvasView: View {
                         .clipShape(Circle())
                         .overlay(
                             Circle()
-                                .stroke(ringColor, lineWidth: mood == .idle || mood == .aiming ? 1.6 : 2.6)
+                                .stroke(ringColor, lineWidth: mood == .idle || mood == .aiming ? 2.0 : 2.8)
                         )
+                        .shadow(color: ringColor.opacity(0.28), radius: mood == .celebrate ? 6 : 2, y: 2)
+                        .rotationEffect(.degrees(aimTiltDeg))
+                        .offset(y: hopY)
                         .scaleEffect(scale)
                         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.55), value: mood)
                 } else {
@@ -172,7 +179,7 @@ struct BubbleCanvasView: View {
                         .frame(width: max(44, avatarSize), height: max(44, avatarSize))
                 }
 
-                if let emoteBadge, ArtAssets.image(named: world.companionAssetName) != nil {
+                if let emoteBadge, ArtAssets.image(named: companion.assetName) != nil {
                     Text(emoteBadge)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
@@ -186,15 +193,15 @@ struct BubbleCanvasView: View {
         }
         .buttonStyle(.plain)
         .position(pos)
-        .accessibilityLabel("\(world.companionName) the \(world.companionSpecies)")
-        .accessibilityHint("Tap for an encouraging emote")
+        .accessibilityLabel("\(companion.name) the \(companion.species)")
+        .accessibilityHint("Tap to hear \(companion.name)'s call")
     }
 
     private func fireballOverlay(layout: BoardLayout) -> some View {
         let pos = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 6.2, y: HexGrid.launcherOrigin.y - 0.45)
+            Point2D(x: HexGrid.launcherOrigin.x - 3.45, y: HexGrid.launcherOrigin.y - 1.55)
         )
-        let size = min(max(26, layout.scale * 1.95), 42)
+        let size = min(max(24, layout.scale * 1.78), 38)
 
         return Button {
             appState.activateFireball()
@@ -202,7 +209,7 @@ struct BubbleCanvasView: View {
             VStack(spacing: 1) {
                 ZStack {
                     Circle()
-                        .fill(Color.orange.opacity(0.30))
+                        .fill(Color.orange.opacity(0.32))
                         .frame(width: size + 8, height: size + 8)
                     BubbleBadgeView(
                         kind: .fireball,
@@ -229,34 +236,52 @@ struct BubbleCanvasView: View {
         )
         let bubbleSize = min(max(26, layout.scale * 1.95), 42)
         let canSwap = appState.engine.status == .ready && appState.engine.currentBubble != .fireball
+        let showDoublePeek = appState.engine.companionTrait == .doublePeek
 
-        return Button {
-            appState.swapBubbles()
-        } label: {
-            VStack(spacing: 1) {
-                ZStack {
-                    Circle()
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
-                        .frame(width: bubbleSize + 8, height: bubbleSize + 8)
-                    BubbleBadgeView(
-                        kind: appState.engine.nextBubble,
-                        symbolMode: effectiveSymbolMode,
-                        diameter: bubbleSize * 0.78
-                    )
+        return HStack(spacing: 6) {
+            Button {
+                appState.swapBubbles()
+            } label: {
+                VStack(spacing: 1) {
+                    ZStack {
+                        Circle()
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
+                            .frame(width: bubbleSize + 8, height: bubbleSize + 8)
+                        BubbleBadgeView(
+                            kind: appState.engine.nextBubble,
+                            symbolMode: effectiveSymbolMode,
+                            diameter: bubbleSize * 0.78
+                        )
+                    }
+                    Label("Swap", systemImage: "arrow.left.arrow.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Label("Swap", systemImage: "arrow.left.arrow.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                .frame(minWidth: 44, minHeight: 44)
+                .opacity(canSwap ? 1.0 : 0.42)
             }
-            .frame(minWidth: 44, minHeight: 44)
-            .opacity(canSwap ? 1.0 : 0.42)
+            .buttonStyle(.plain)
+            .disabled(!canSwap)
+            .accessibilityLabel("Swap bubble, next is \(appState.engine.nextBubble.accessibilityName)")
+            .accessibilityHint(canSwap ? "Swaps current and next bubble" : "Unavailable while firing or holding Fireball")
+
+            if showDoublePeek, let upcoming = appState.engine.upcomingBubble {
+                VStack(spacing: 1) {
+                    BubbleBadgeView(
+                        kind: upcoming,
+                        symbolMode: effectiveSymbolMode,
+                        diameter: bubbleSize * 0.56
+                    )
+                    Text("Then")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Upcoming bubble after next: \(upcoming.accessibilityName)")
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!canSwap)
         .position(nextCenter)
-        .accessibilityLabel("Swap bubble, next is \(appState.engine.nextBubble.accessibilityName)")
-        .accessibilityHint(canSwap ? "Swaps current and next bubble" : "Unavailable while firing or holding Fireball")
     }
 
     private func drawScene(
@@ -314,49 +339,29 @@ struct BubbleCanvasView: View {
                 reduceMotion: reduceMotion
             )
 
-            // 2. Puzzle / Daily solid descending ceiling & imminent-drop warning bar
+            // 2. World-themed descending sanctuary ceiling lintel & imminent-drop warning bar
             let ceilingImminent: Bool
             switch engine.mode {
             case .puzzle, .daily:
-                ceilingImminent = engine.shotsUntilCeilingDrop == 1 && engine.status == .ready
+                if case .shotLimit = engine.stageObjective {
+                    ceilingImminent = false
+                } else {
+                    ceilingImminent = engine.shotsUntilCeilingDrop == 1 && engine.status == .ready
+                }
             case .endless:
                 ceilingImminent = false
             }
 
             let ceilingBottomY = layout.toScreenY(engine.grid.ceilingY())
-            if ceilingBottomY > boardRect.minY {
-                let ceilingRect = CGRect(
-                    x: boardRect.minX,
-                    y: boardRect.minY,
-                    width: boardRect.width,
-                    height: ceilingBottomY - boardRect.minY
-                )
-                let ceilingGrad = Gradient(colors: dark
-                    ? [Color(red: 0.20, green: 0.24, blue: 0.22), Color(red: 0.13, green: 0.16, blue: 0.15)]
-                    : [Color(red: 0.84, green: 0.81, blue: 0.74), Color(red: 0.74, green: 0.70, blue: 0.62)]
-                )
-                layer.fill(
-                    Path(ceilingRect),
-                    with: .linearGradient(
-                        ceilingGrad,
-                        startPoint: CGPoint(x: ceilingRect.minX, y: ceilingRect.minY),
-                        endPoint: CGPoint(x: ceilingRect.minX, y: ceilingRect.maxY)
-                    )
-                )
-                let barColor = ceilingImminent
-                    ? Color.orange.opacity(reduceMotion ? 0.90 : (0.65 + 0.35 * sin(time * 12.0)))
-                    : (dark ? Color.white.opacity(0.28) : Color.black.opacity(0.24))
-                var edge = Path()
-                edge.move(to: CGPoint(x: ceilingRect.minX, y: ceilingRect.maxY - 1.5))
-                edge.addLine(to: CGPoint(x: ceilingRect.maxX, y: ceilingRect.maxY - 1.5))
-                layer.stroke(edge, with: .color(barColor), lineWidth: 3)
-            } else if ceilingImminent {
-                let barColor = Color.orange.opacity(reduceMotion ? 0.90 : (0.65 + 0.35 * sin(time * 12.0)))
-                var edge = Path()
-                edge.move(to: CGPoint(x: boardRect.minX, y: boardRect.minY + 2.0))
-                edge.addLine(to: CGPoint(x: boardRect.maxX, y: boardRect.minY + 2.0))
-                layer.stroke(edge, with: .color(barColor), lineWidth: 3.5)
-            }
+            drawThemedCeiling(
+                in: &layer,
+                boardRect: boardRect,
+                ceilingBottomY: ceilingBottomY,
+                world: engine.worldTheme,
+                ceilingImminent: ceilingImminent,
+                dark: dark,
+                time: time
+            )
 
             // 3. Danger-Zone Heartbeat (#9)
             let inDanger = engine.grid.isInDangerZone() && engine.status != .won
@@ -385,34 +390,101 @@ struct BubbleCanvasView: View {
                 style: StrokeStyle(lineWidth: inDanger ? 2.8 : 2.0, lineCap: .round, dash: [7, 6])
             )
 
-            // 4. Floor Scoring Buckets (#2)
+            // 4. Tactile Woven Foraging Floor Baskets (#2)
             drawFloorBuckets(in: &layer, layout: layout, dark: dark)
-
-            // 5. 1-bounce dotted aim guide
-            if engine.status == .ready && !appState.isDragCancelled {
-                drawAimGuide(in: &layer, engine: engine, layout: layout, dark: dark)
-            }
 
             let screenRadius = layout.scale * CGFloat(HexGrid.bubbleRadius) * 0.96
 
-            // 6. Settled board bubbles (with imminent ceiling / danger-zone micro-tremor)
+            // 5. 1-bounce dotted aim guide + predicted snap ghost cell
+            let liveAimGuide: AimGuide? = (engine.status == .ready && !appState.isDragCancelled) ? engine.aimGuide() : nil
+            if let guide = liveAimGuide {
+                drawAimGuide(in: &layer, guide: guide, engine: engine, layout: layout, screenRadius: screenRadius, dark: dark, time: animTime)
+            }
+
+            // Build quick lookup for 1-ring hex neighbor snap ripples
+            var rippleOffsets: [HexCoord: CGPoint] = [:]
+            if !reduceMotion && !appState.snapRipples.isEmpty {
+                for ripple in appState.snapRipples {
+                    let p = ripple.age / ripple.duration
+                    let amp = CGFloat(sin(p * .pi) * (1.0 - p)) * screenRadius * 0.24
+                    let prev = rippleOffsets[ripple.coord] ?? .zero
+                    rippleOffsets[ripple.coord] = CGPoint(
+                        x: prev.x + CGFloat(ripple.dx) * amp,
+                        y: prev.y + CGFloat(ripple.dy) * amp
+                    )
+                }
+            }
+
+            // 6. Settled board bubbles (with snap ripples, match-ready glow, lantern halos, and imminent danger tremor)
             let shimmerX: CGFloat = (!reduceMotion && ceilingImminent) ? CGFloat(sin(time * 28.0)) * 1.4 : 0
+            let previewMatches = liveAimGuide?.predictedMatchCoords ?? []
+            let lanternCoords = engine.remainingLanternCoords
+            let previewPulse = reduceMotion ? 0.78 : (0.55 + 0.45 * sin(time * 8.0))
+            let lanternPulse = reduceMotion ? 0.85 : (0.68 + 0.32 * sin(time * 5.2))
             for (coord, kind) in engine.grid.cells {
                 let pt = layout.toScreenPoint(engine.grid.center(for: coord))
                 let visualRow = coord.row + engine.grid.ceilingDropOffset
                 let dangerTremor: CGFloat = (!reduceMotion && inDanger && visualRow >= HexGrid.dangerRow - 2)
                     ? CGFloat(sin(time * 36.0 + Double(coord.col))) * 1.1
                     : 0
+                let ripple = rippleOffsets[coord] ?? .zero
+                let drawCenter = CGPoint(
+                    x: pt.x + shimmerX + dangerTremor + ripple.x,
+                    y: pt.y + ripple.y
+                )
+
+                if previewMatches.contains(coord) {
+                    let haloR = screenRadius * 1.16
+                    let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
+                    layer.stroke(
+                        Path(ellipseIn: haloRect),
+                        with: .color(Color.white.opacity(0.65 * previewPulse)),
+                        lineWidth: max(2.0, screenRadius * 0.16)
+                    )
+                }
+
                 BubblePalette.drawBubble(
                     in: &layer,
                     kind: kind,
-                    center: CGPoint(x: pt.x + shimmerX + dangerTremor, y: pt.y),
+                    center: drawCenter,
                     radius: screenRadius,
                     symbolMode: effectiveSymbolMode,
                     time: animTime,
                     increaseContrast: increaseContrast,
                     dark: dark
                 )
+
+                // Golden firefly-lantern rescue emblem on target bubbles
+                if lanternCoords.contains(coord) {
+                    let glowR = screenRadius * 1.28
+                    let glowRect = CGRect(x: drawCenter.x - glowR, y: drawCenter.y - glowR, width: glowR * 2, height: glowR * 2)
+                    layer.fill(
+                        Path(ellipseIn: glowRect),
+                        with: .radialGradient(
+                            Gradient(colors: [Color(red: 1.0, green: 0.92, blue: 0.42).opacity(0.45 * lanternPulse), .clear]),
+                            center: drawCenter,
+                            startRadius: screenRadius * 0.4,
+                            endRadius: glowR
+                        )
+                    )
+                    let ringR = screenRadius * 1.08
+                    layer.stroke(
+                        Path(ellipseIn: CGRect(x: drawCenter.x - ringR, y: drawCenter.y - ringR, width: ringR * 2, height: ringR * 2)),
+                        with: .color(Color(red: 1.0, green: 0.86, blue: 0.24).opacity(0.95)),
+                        lineWidth: max(2.2, screenRadius * 0.16)
+                    )
+                    // Bright firefly lantern diamond spark at top rim
+                    let sparkCenter = CGPoint(x: drawCenter.x, y: drawCenter.y - screenRadius * 0.88)
+                    let sr = max(3.2, screenRadius * 0.30)
+                    var spark = Path()
+                    spark.move(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y - sr))
+                    spark.addLine(to: CGPoint(x: sparkCenter.x + sr * 0.72, y: sparkCenter.y))
+                    spark.addLine(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y + sr))
+                    spark.addLine(to: CGPoint(x: sparkCenter.x - sr * 0.72, y: sparkCenter.y))
+                    spark.closeSubpath()
+                    layer.fill(spark, with: .color(Color(red: 1.0, green: 0.96, blue: 0.62)))
+                    layer.stroke(spark, with: .color(Color(red: 0.85, green: 0.52, blue: 0.06)), lineWidth: 1.0)
+                }
             }
 
             // 7. Horizontal Lightning Beams (#6)
@@ -449,24 +521,30 @@ struct BubbleCanvasView: View {
                 layer.opacity = 1.0
             }
 
-            // 9. Pop burst rings & glass sparkles
+            // 9. Pop burst rings & botanical petal sparkles
             for burst in appState.popBursts {
                 let progress = burst.age / burst.duration
                 let center = layout.toScreenPoint(burst.position)
-                let ringR = screenRadius * (0.7 + CGFloat(progress) * (reduceMotion ? 0.45 : 1.35))
+                let ringR = screenRadius * (0.72 + CGFloat(progress) * (reduceMotion ? 0.45 : 1.42))
                 let alpha = max(0, 1.0 - progress)
                 let ring = Path(ellipseIn: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2))
                 layer.stroke(ring, with: .color(burst.color.opacity(alpha * 0.9)), lineWidth: max(1.5, 4.0 * CGFloat(alpha)))
                 if !reduceMotion {
                     for i in 0..<6 {
-                        let angle = Double(i) * (.pi / 3.0) + progress * 0.5
-                        let dist = screenRadius * (0.4 + CGFloat(progress) * 1.55)
+                        let angle = Double(i) * (.pi / 3.0) + progress * 0.65
+                        let dist = screenRadius * (0.42 + CGFloat(progress) * 1.65)
                         let sp = CGPoint(x: center.x + CGFloat(cos(angle)) * dist, y: center.y + CGFloat(sin(angle)) * dist)
-                        let dotR = max(1.5, screenRadius * 0.16 * CGFloat(alpha))
-                        layer.fill(
-                            Path(ellipseIn: CGRect(x: sp.x - dotR, y: sp.y - dotR, width: dotR * 2, height: dotR * 2)),
-                            with: .color(burst.color.opacity(alpha))
-                        )
+                        let petalLen = max(2.8, screenRadius * 0.42 * CGFloat(alpha))
+                        let petalW = max(1.5, screenRadius * 0.18 * CGFloat(alpha))
+                        let tip = CGPoint(x: sp.x + CGFloat(cos(angle)) * petalLen, y: sp.y + CGFloat(sin(angle)) * petalLen)
+                        let mid = CGPoint(x: (sp.x + tip.x) * 0.5, y: (sp.y + tip.y) * 0.5)
+                        let px = CGFloat(-sin(angle)) * petalW
+                        let py = CGFloat(cos(angle)) * petalW
+                        var petal = Path()
+                        petal.move(to: sp)
+                        petal.addQuadCurve(to: tip, control: CGPoint(x: mid.x + px, y: mid.y + py))
+                        petal.addQuadCurve(to: sp, control: CGPoint(x: mid.x - px, y: mid.y - py))
+                        layer.fill(petal, with: .color(burst.color.opacity(alpha * 0.92)))
                     }
                 }
             }
@@ -500,15 +578,15 @@ struct BubbleCanvasView: View {
                 )
             }
 
-            // 11. Live animated Animal Companion beside the launcher (when Fireball isn't occupying that perch & no PNG override)
-            if !(engine.fireballReady && engine.status == .ready) && ArtAssets.image(named: engine.worldTheme.companionAssetName) == nil {
+            // 11. Live animated Animal Companion beside the launcher (when no PNG override is bundled)
+            if ArtAssets.image(named: appState.activeCompanion.assetName) == nil {
                 let companionPos = layout.toScreenPoint(
-                    Point2D(x: HexGrid.launcherOrigin.x - 6.3, y: HexGrid.launcherOrigin.y - 0.55)
+                    Point2D(x: HexGrid.launcherOrigin.x - 6.8, y: HexGrid.launcherOrigin.y - 0.55)
                 )
-                let companionSize = min(max(34, layout.scale * 2.55), 54)
+                let companionSize = min(max(36, layout.scale * 2.65), 56)
                 WingspanArtwork.drawCompanion(
                     in: &layer,
-                    world: engine.worldTheme,
+                    world: appState.activeCompanion.world,
                     center: companionPos,
                     size: companionSize,
                     mood: appState.companionMood,
@@ -554,61 +632,151 @@ struct BubbleCanvasView: View {
         }
     }
 
+    private func drawThemedCeiling(
+        in context: inout GraphicsContext,
+        boardRect: CGRect,
+        ceilingBottomY: CGFloat,
+        world: WorldTheme,
+        ceilingImminent: Bool,
+        dark: Bool,
+        time: Double
+    ) {
+        let warnPulse = reduceMotion ? 0.90 : (0.65 + 0.35 * sin(time * 12.0))
+        if ceilingBottomY > boardRect.minY {
+            let ceilingRect = CGRect(
+                x: boardRect.minX,
+                y: boardRect.minY,
+                width: boardRect.width,
+                height: ceilingBottomY - boardRect.minY
+            )
+            let colors: [Color]
+            let stripeColor: Color
+            switch world {
+            case .redPandaGrove: // Woven Himalayan bamboo lintel
+                colors = dark
+                    ? [Color(red: 0.16, green: 0.25, blue: 0.18), Color(red: 0.11, green: 0.18, blue: 0.13)]
+                    : [Color(red: 0.76, green: 0.83, blue: 0.69), Color(red: 0.61, green: 0.71, blue: 0.54)]
+                stripeColor = dark ? Color(red: 0.34, green: 0.50, blue: 0.36).opacity(0.32) : Color(red: 0.32, green: 0.44, blue: 0.28).opacity(0.28)
+            case .sunlitCatLoft: // Warm sunlit cedar loft rafter
+                colors = dark
+                    ? [Color(red: 0.26, green: 0.19, blue: 0.15), Color(red: 0.18, green: 0.13, blue: 0.10)]
+                    : [Color(red: 0.85, green: 0.72, blue: 0.56), Color(red: 0.74, green: 0.58, blue: 0.42)]
+                stripeColor = dark ? Color(red: 0.52, green: 0.38, blue: 0.26).opacity(0.26) : Color(red: 0.48, green: 0.33, blue: 0.20).opacity(0.22)
+            case .songbirdCanopy: // Blossoming woodland bough
+                colors = dark
+                    ? [Color(red: 0.18, green: 0.18, blue: 0.28), Color(red: 0.12, green: 0.13, blue: 0.22)]
+                    : [Color(red: 0.78, green: 0.76, blue: 0.82), Color(red: 0.66, green: 0.65, blue: 0.74)]
+                stripeColor = dark ? Color(red: 0.78, green: 0.58, blue: 0.68).opacity(0.24) : Color(red: 0.52, green: 0.42, blue: 0.48).opacity(0.22)
+            }
+
+            context.fill(
+                Path(ceilingRect),
+                with: .linearGradient(
+                    Gradient(colors: colors),
+                    startPoint: CGPoint(x: ceilingRect.minX, y: ceilingRect.minY),
+                    endPoint: CGPoint(x: ceilingRect.minX, y: ceilingRect.maxY)
+                )
+            )
+
+            // Subtle natural grain / bamboo culm lines
+            let step: CGFloat = 12
+            var y = ceilingRect.minY + 6
+            while y < ceilingRect.maxY - 3 {
+                var grain = Path()
+                grain.move(to: CGPoint(x: ceilingRect.minX, y: y))
+                grain.addLine(to: CGPoint(x: ceilingRect.maxX, y: y))
+                context.stroke(grain, with: .color(stripeColor), lineWidth: 1.0)
+                y += step
+            }
+            if world == .redPandaGrove {
+                let joints = 5
+                for j in 1..<joints {
+                    let x = ceilingRect.minX + ceilingRect.width * (CGFloat(j) / CGFloat(joints))
+                    var node = Path()
+                    node.move(to: CGPoint(x: x, y: ceilingRect.minY))
+                    node.addLine(to: CGPoint(x: x, y: ceilingRect.maxY - 2))
+                    context.stroke(node, with: .color(stripeColor), lineWidth: 1.5)
+                }
+            }
+
+            let barColor = ceilingImminent
+                ? Color.orange.opacity(warnPulse)
+                : BubblePalette.worldAccent(for: world).opacity(dark ? 0.65 : 0.55)
+            var edge = Path()
+            edge.move(to: CGPoint(x: ceilingRect.minX, y: ceilingRect.maxY - 1.5))
+            edge.addLine(to: CGPoint(x: ceilingRect.maxX, y: ceilingRect.maxY - 1.5))
+            context.stroke(edge, with: .color(barColor), lineWidth: ceilingImminent ? 3.5 : 2.8)
+        } else if ceilingImminent {
+            var edge = Path()
+            edge.move(to: CGPoint(x: boardRect.minX, y: boardRect.minY + 2.0))
+            edge.addLine(to: CGPoint(x: boardRect.maxX, y: boardRect.minY + 2.0))
+            context.stroke(edge, with: .color(Color.orange.opacity(warnPulse)), lineWidth: 3.5)
+        }
+    }
+
     private func drawFloorBuckets(in context: inout GraphicsContext, layout: BoardLayout, dark: Bool) {
         let bucketTop = layout.toScreenY(HexGrid.bucketTopY)
         let bucketBottom = layout.boardRect.maxY
         let bucketHeight = max(14, bucketBottom - bucketTop)
         let bucketWidth = layout.boardRect.width / CGFloat(HexGrid.bucketCount)
 
+        // Warm archival foraging-basket tones (Sage · Terracotta · Golden Honey · Terracotta · Sage)
         let baseColors: [Color] = [
-            Color(red: 0.16, green: 0.64, blue: 0.44),
-            Color(red: 0.20, green: 0.52, blue: 0.84),
-            Color(red: 0.88, green: 0.60, blue: 0.12),
-            Color(red: 0.20, green: 0.52, blue: 0.84),
-            Color(red: 0.16, green: 0.64, blue: 0.44),
+            Color(red: 0.24, green: 0.56, blue: 0.40),
+            Color(red: 0.72, green: 0.42, blue: 0.24),
+            Color(red: 0.85, green: 0.60, blue: 0.14),
+            Color(red: 0.72, green: 0.42, blue: 0.24),
+            Color(red: 0.24, green: 0.56, blue: 0.40),
         ]
 
         for i in 0..<HexGrid.bucketCount {
             let x = layout.boardRect.minX + CGFloat(i) * bucketWidth
-            let rect = CGRect(x: x + 1, y: bucketTop, width: bucketWidth - 2, height: bucketHeight)
             let flashIntensity = appState.bucketFlashes
                 .filter { $0.bucketIndex == i }
                 .map { max(0.0, 1.0 - $0.age / $0.duration) }
                 .max() ?? 0.0
+            let bounceY: CGFloat = reduceMotion ? 0 : CGFloat(sin(flashIntensity * .pi)) * 3.0
+            let rect = CGRect(x: x + 2.5, y: bucketTop + 1 + bounceY, width: bucketWidth - 5, height: max(12, bucketHeight - 2))
+            let basketPath = RoundedRectangle(cornerRadius: 8, style: .continuous).path(in: rect)
 
-            let fillOpacity = (dark ? 0.20 : 0.16) + 0.48 * flashIntensity
-            context.fill(Path(rect), with: .color(baseColors[i].opacity(fillOpacity)))
+            let fillOpacity = (dark ? 0.22 : 0.18) + 0.46 * flashIntensity
+            context.fill(basketPath, with: .color(baseColors[i].opacity(fillOpacity)))
 
+            // Subtle woven basket rim & horizontal weave stitch
             var lip = Path()
-            lip.move(to: CGPoint(x: rect.minX + 2, y: rect.minY + 1))
-            lip.addLine(to: CGPoint(x: rect.maxX - 2, y: rect.minY + 1))
-            context.stroke(lip, with: .color(baseColors[i].opacity(0.50 + 0.50 * flashIntensity)), lineWidth: increaseContrast ? 2.6 : 2.0)
+            lip.move(to: CGPoint(x: rect.minX + 3, y: rect.minY + 1.5))
+            lip.addLine(to: CGPoint(x: rect.maxX - 3, y: rect.minY + 1.5))
+            context.stroke(lip, with: .color(baseColors[i].opacity(0.62 + 0.38 * flashIntensity)), style: StrokeStyle(lineWidth: increaseContrast ? 2.8 : 2.2, lineCap: .round))
 
-            if i > 0 {
-                var peg = Path()
-                peg.move(to: CGPoint(x: x, y: bucketTop - 2))
-                peg.addLine(to: CGPoint(x: x, y: bucketBottom))
-                context.stroke(peg, with: .color((dark ? Color.white : Color.black).opacity(increaseContrast ? 0.45 : 0.18)), lineWidth: 1.4)
-            }
+            context.stroke(
+                basketPath,
+                with: .color(baseColors[i].opacity(increaseContrast ? 0.78 : (0.34 + 0.42 * flashIntensity))),
+                lineWidth: increaseContrast ? 1.8 : 1.1
+            )
 
-            let label = Text("\(HexGrid.bucketValues[i])")
+            let displayBucketVal = (i == 2 && appState.engine.companionTrait == .wideCenterBucket)
+                ? Int((Double(HexGrid.bucketValues[i]) * 1.25).rounded())
+                : HexGrid.bucketValues[i]
+            let label = Text("\(displayBucketVal)")
                 .font(.system(size: max(10, min(13, layout.scale * 0.72)), weight: .bold, design: .rounded))
                 .foregroundColor(
                     flashIntensity > 0.2
                         ? (dark ? .white : .black)
-                        : baseColors[i].opacity(dark ? 0.95 : 0.90)
+                        : baseColors[i].opacity(dark ? 0.96 : 0.92)
                 )
-            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY + 0.5), anchor: .center)
         }
     }
 
     private func drawAimGuide(
         in context: inout GraphicsContext,
+        guide: AimGuide,
         engine: GameEngine,
         layout: BoardLayout,
-        dark: Bool
+        screenRadius: CGFloat,
+        dark: Bool,
+        time: Double
     ) {
-        let guide = engine.aimGuide()
         guard guide.points.count >= 2 else { return }
         let tint = BubblePalette.accentColor(for: engine.currentBubble)
         let dotSpacing: CGFloat = max(8, layout.scale * 0.65)
@@ -644,6 +812,25 @@ struct BubbleCanvasView: View {
                 let ring = Path(ellipseIn: CGRect(x: b.x - r, y: b.y - r, width: r * 2, height: r * 2))
                 context.stroke(ring, with: .color(tint.opacity(0.88)), lineWidth: 2)
             }
+        }
+
+        // Predicted landing hex ghost cell
+        if let snapCoord = guide.predictedSnapCoord {
+            let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord))
+            let willMatch = !guide.predictedMatchCoords.isEmpty
+            let pulse = reduceMotion ? 1.0 : (0.94 + 0.06 * sin(time * 7.0))
+            let ghostR = screenRadius * 0.94 * CGFloat(willMatch ? pulse : 1.0)
+            let ghostRect = CGRect(x: snapPt.x - ghostR, y: snapPt.y - ghostR, width: ghostR * 2, height: ghostR * 2)
+            let ghostPath = Path(ellipseIn: ghostRect)
+            context.fill(ghostPath, with: .color(tint.opacity(willMatch ? 0.30 : 0.16)))
+            context.stroke(
+                ghostPath,
+                with: .color(willMatch ? (dark ? Color.white.opacity(0.92) : tint.opacity(0.95)) : tint.opacity(0.70)),
+                style: StrokeStyle(
+                    lineWidth: willMatch ? (increaseContrast ? 2.6 : 2.1) : (increaseContrast ? 2.0 : 1.5),
+                    dash: willMatch ? [] : [4, 3]
+                )
+            )
         }
     }
 
@@ -688,7 +875,7 @@ struct BubbleCanvasView: View {
             lineWidth: increaseContrast ? 2.0 : 1.5
         )
 
-        let chargeFraction = Double(engine.comboCharge) / Double(GameEngine.comboChargeThreshold)
+        let chargeFraction = Double(engine.comboCharge) / Double(max(1, engine.fireballChargeThreshold))
         if chargeFraction > 0 || engine.currentBubble == .fireball {
             let fillFrac = engine.currentBubble == .fireball ? 1.0 : chargeFraction
             var arc = Path()

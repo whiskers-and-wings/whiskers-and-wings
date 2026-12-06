@@ -109,14 +109,25 @@ struct SettingsView: View {
                         }
                     }
 
-                    sectionCard(title: "Stage Access") {
+                    sectionCard(title: "Sanctuary & Stage Access") {
+                        Toggle("Companion Traits", isOn: $appState.preferences.companionPerksEnabled)
+                            .toggleStyle(.switch)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .onChange(of: appState.preferences.companionPerksEnabled) { _, _ in
+                                appState.savePreferences()
+                            }
+                        Text("Enable your active companion's gentle bonus trait (turn off for pure Classic rules).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Divider()
                         Toggle("Unlock All Stages", isOn: $appState.preferences.unlockAllStages)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .onChange(of: appState.preferences.unlockAllStages) { _, _ in
                                 appState.savePreferences()
                             }
-                        Text("Jump freely to any of the 30 stages across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.")
+                        Text("Jump freely to any of the 30 stages, 18 sanctuary companions, and 84 naturalist facts.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

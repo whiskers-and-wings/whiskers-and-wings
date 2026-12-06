@@ -226,6 +226,32 @@ static void trigger_event(BubbleAudioSynth *dsp, SFXEvent ev) {
             spawn_voice(dsp, ev.kind, 0.0f, 0.22f, 1680.0f, 240.0f, 0.26f, 0.50f, -0.2f);
             spawn_voice(dsp, ev.kind, 0.025f, 0.20f, 1240.0f, 190.0f, 0.22f, 0.45f, 0.2f);
             break;
+
+        case BUBBLE_SFX_ANIMAL_CALL: {
+            /* Species-varied gentle sanctuary vocalizations (real-time safe, bounded headroom).
+             * param_a = world (0: Grove twitter/huff-quack, 1: Cat trill/purr, 2: Songbird chirp)
+             * param_b = species voice index (0..17) for subtle pitch character. */
+            int32_t world = ev.param_a < 0 ? 0 : (ev.param_a > 2 ? 2 : ev.param_a);
+            int32_t voice_idx = ev.param_b < 0 ? 0 : (ev.param_b % 6);
+            float pitch = 0.88f + 0.055f * (float)voice_idx;
+            if (world == 0) {
+                /* Red Panda Grove: playful bird-like twitter + warm huff-quack */
+                spawn_voice(dsp, ev.kind, 0.00f, 0.09f, 780.0f * pitch, 1120.0f * pitch, 0.16f, 0.08f, -0.10f);
+                spawn_voice(dsp, ev.kind, 0.10f, 0.11f, 980.0f * pitch, 1340.0f * pitch, 0.15f, 0.06f, 0.10f);
+                spawn_voice(dsp, ev.kind, 0.22f, 0.14f, 420.0f * pitch, 310.0f * pitch, 0.14f, 0.20f, 0.0f);
+            } else if (world == 1) {
+                /* Sunlit Cat Loft: affectionate rising trill + cozy purr hum */
+                spawn_voice(dsp, ev.kind, 0.00f, 0.18f, 340.0f * pitch, 590.0f * pitch, 0.18f, 0.05f, -0.06f);
+                spawn_voice(dsp, ev.kind, 0.06f, 0.20f, 510.0f * pitch, 740.0f * pitch, 0.12f, 0.03f, 0.08f);
+                spawn_voice(dsp, ev.kind, 0.16f, 0.22f, 118.0f * pitch, 112.0f * pitch, 0.16f, 0.10f, 0.0f);
+            } else {
+                /* Songbird Canopy: bright 3-note melodic chirp */
+                spawn_voice(dsp, ev.kind, 0.00f, 0.085f, 1320.0f * pitch, 1880.0f * pitch, 0.15f, 0.02f, -0.15f);
+                spawn_voice(dsp, ev.kind, 0.09f, 0.090f, 1660.0f * pitch, 2240.0f * pitch, 0.16f, 0.02f, 0.0f);
+                spawn_voice(dsp, ev.kind, 0.19f, 0.130f, 1980.0f * pitch, 1520.0f * pitch, 0.15f, 0.02f, 0.15f);
+            }
+            break;
+        }
     }
 }
 

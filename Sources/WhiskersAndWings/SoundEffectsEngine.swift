@@ -108,6 +108,8 @@ public final class SoundEffectsEngine {
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_ICE_CRACK, 0, 0)
         case .lightning:
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_LIGHTNING, 0, 0)
+        case let .animalCall(world, voiceIndex):
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_ANIMAL_CALL, Int32(world.rawValue), Int32(voiceIndex))
         }
     }
 

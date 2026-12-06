@@ -205,6 +205,57 @@ public enum CompanionMood: Equatable, Hashable, Sendable {
     case victory
 }
 
+public enum StageObjective: Equatable, Hashable, Codable, Sendable {
+    case clearAll
+    case rescueLanterns(coords: Set<HexCoord>)
+    case shotLimit(maxShots: Int)
+
+    public var badgeTitle: String {
+        switch self {
+        case .clearAll: return "Clear Board"
+        case let .rescueLanterns(coords): return "Free \(coords.count) Lantern\(coords.count == 1 ? "" : "s")"
+        case let .shotLimit(maxShots): return "Zen · \(maxShots) Shots"
+        }
+    }
+}
+
+public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
+    case rescueLanterns
+    case shotLimit
+    case ice
+    case lightning
+    case chameleon
+    case fireball
+
+    public var title: String {
+        switch self {
+        case .rescueLanterns: return "Firefly Lantern Rescue"
+        case .shotLimit: return "Calm Zen Shot Budget"
+        case .ice: return "Frosted Ice Bubbles"
+        case .lightning: return "Lightning Row Zap"
+        case .chameleon: return "Chameleon Color Shifters"
+        case .fireball: return "Piercing Fireball Ready"
+        }
+    }
+
+    public var body: String {
+        switch self {
+        case .rescueLanterns:
+            return "Pop or drop every glowing golden lantern bubble to clear this stage immediately!"
+        case .shotLimit:
+            return "The ceiling stays put here—take your time and clear the board within the shot budget."
+        case .ice:
+            return "Frosted bubbles can't match yet. Pop an adjacent cluster to thaw their frost!"
+        case .lightning:
+            return "Hit or pop beside a Lightning bubble to zap its entire horizontal row—even Stone!"
+        case .chameleon:
+            return "Chameleon bubbles swap to their rim pip color after every shot. Plan one move ahead!"
+        case .fireball:
+            return "Tap Fireball (or press F) to pierce straight through Stone and Ice to the ceiling!"
+        }
+    }
+}
+
 public struct StageDefinition: Equatable, Sendable, Identifiable {
     public let id: Int
     public let world: WorldTheme
@@ -217,6 +268,7 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
     public let initialParity: Int
     public let layout: [HexCoord: BubbleKind]
     public let palette: [BubbleColor]
+    public let objective: StageObjective
 
     public init(
         id: Int,
@@ -229,7 +281,8 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
         parShots: Int,
         initialParity: Int = 0,
         layout: [HexCoord: BubbleKind],
-        palette: [BubbleColor]
+        palette: [BubbleColor],
+        objective: StageObjective = .clearAll
     ) {
         self.id = id
         self.world = world
@@ -242,16 +295,26 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
         self.initialParity = initialParity
         self.layout = layout
         self.palette = palette
+        self.objective = objective
     }
 }
 
 public struct AimGuide: Equatable, Sendable {
     public let points: [Point2D]
     public let bounced: Bool
+    public let predictedSnapCoord: HexCoord?
+    public let predictedMatchCoords: Set<HexCoord>
 
-    public init(points: [Point2D], bounced: Bool) {
+    public init(
+        points: [Point2D],
+        bounced: Bool,
+        predictedSnapCoord: HexCoord? = nil,
+        predictedMatchCoords: Set<HexCoord> = []
+    ) {
         self.points = points
         self.bounced = bounced
+        self.predictedSnapCoord = predictedSnapCoord
+        self.predictedMatchCoords = predictedMatchCoords
     }
 }
 
@@ -260,6 +323,7 @@ public struct ActiveProjectile: Equatable, Sendable {
     public var velocity: Vector2D
     public var kind: BubbleKind
     public var bouncedOnLastStep: Bool
+    public var bouncedDuringFlight: Bool
     public var piercedPlacements: [BubblePlacement]
     public var newlyPiercedThisStep: [BubblePlacement]
 
@@ -268,6 +332,7 @@ public struct ActiveProjectile: Equatable, Sendable {
         velocity: Vector2D,
         kind: BubbleKind,
         bouncedOnLastStep: Bool = false,
+        bouncedDuringFlight: Bool = false,
         piercedPlacements: [BubblePlacement] = [],
         newlyPiercedThisStep: [BubblePlacement] = []
     ) {
@@ -275,6 +340,7 @@ public struct ActiveProjectile: Equatable, Sendable {
         self.velocity = velocity
         self.kind = kind
         self.bouncedOnLastStep = bouncedOnLastStep
+        self.bouncedDuringFlight = bouncedDuringFlight
         self.piercedPlacements = piercedPlacements
         self.newlyPiercedThisStep = newlyPiercedThisStep
     }
@@ -295,6 +361,8 @@ public struct ShotResolution: Equatable, Sendable {
     public let scoreAwarded: Int
     public let dropBonus: Int
     public let bucketBonus: Int
+    public let bankShotMatch: Bool
+    public let bankShotBonus: Int
     public let comboCount: Int
     public let ceilingDropped: Bool
     public let endlessRowPushed: Bool
@@ -315,6 +383,8 @@ public struct ShotResolution: Equatable, Sendable {
         scoreAwarded: Int,
         dropBonus: Int,
         bucketBonus: Int = 0,
+        bankShotMatch: Bool = false,
+        bankShotBonus: Int = 0,
         comboCount: Int,
         ceilingDropped: Bool,
         endlessRowPushed: Bool,
@@ -334,6 +404,8 @@ public struct ShotResolution: Equatable, Sendable {
         self.scoreAwarded = scoreAwarded
         self.dropBonus = dropBonus
         self.bucketBonus = bucketBonus
+        self.bankShotMatch = bankShotMatch
+        self.bankShotBonus = bankShotBonus
         self.comboCount = comboCount
         self.ceilingDropped = ceilingDropped
         self.endlessRowPushed = endlessRowPushed
@@ -363,19 +435,22 @@ public struct GamePreferences: Equatable, Codable, Sendable {
     public var hapticsEnabled: Bool
     public var colorblindMode: ColorblindSymbolMode
     public var unlockAllStages: Bool
+    public var companionPerksEnabled: Bool
 
     public init(
         soundEnabled: Bool = true,
         ambientEnabled: Bool = false,
         hapticsEnabled: Bool = true,
         colorblindMode: ColorblindSymbolMode = .subtle,
-        unlockAllStages: Bool = false
+        unlockAllStages: Bool = false,
+        companionPerksEnabled: Bool = true
     ) {
         self.soundEnabled = soundEnabled
         self.ambientEnabled = ambientEnabled
         self.hapticsEnabled = hapticsEnabled
         self.colorblindMode = colorblindMode
         self.unlockAllStages = unlockAllStages
+        self.companionPerksEnabled = companionPerksEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -385,6 +460,7 @@ public struct GamePreferences: Equatable, Codable, Sendable {
         self.hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         self.colorblindMode = try c.decodeIfPresent(ColorblindSymbolMode.self, forKey: .colorblindMode) ?? .subtle
         self.unlockAllStages = try c.decodeIfPresent(Bool.self, forKey: .unlockAllStages) ?? false
+        self.companionPerksEnabled = try c.decodeIfPresent(Bool.self, forKey: .companionPerksEnabled) ?? true
     }
 
     public func encode() -> Data {
@@ -409,6 +485,65 @@ public struct StageRecord: Equatable, Codable, Sendable {
     }
 }
 
+public struct PlayerStats: Equatable, Codable, Sendable {
+    public var totalPops: Int
+    public var totalDrops: Int
+    public var maxSingleDrop: Int
+    public var totalBankShots: Int
+    public var maxBankShotsInRun: Int
+    public var totalIceCracked: Int
+    public var totalLightningRowsCleared: Int
+    public var maxLightningChain: Int
+    public var centerBucketHits: Int
+    public var totalFireballsUsed: Int
+    public var maxComboEver: Int
+    public var totalShotsFired: Int
+
+    public init(
+        totalPops: Int = 0,
+        totalDrops: Int = 0,
+        maxSingleDrop: Int = 0,
+        totalBankShots: Int = 0,
+        maxBankShotsInRun: Int = 0,
+        totalIceCracked: Int = 0,
+        totalLightningRowsCleared: Int = 0,
+        maxLightningChain: Int = 0,
+        centerBucketHits: Int = 0,
+        totalFireballsUsed: Int = 0,
+        maxComboEver: Int = 0,
+        totalShotsFired: Int = 0
+    ) {
+        self.totalPops = max(0, totalPops)
+        self.totalDrops = max(0, totalDrops)
+        self.maxSingleDrop = max(0, maxSingleDrop)
+        self.totalBankShots = max(0, totalBankShots)
+        self.maxBankShotsInRun = max(0, maxBankShotsInRun)
+        self.totalIceCracked = max(0, totalIceCracked)
+        self.totalLightningRowsCleared = max(0, totalLightningRowsCleared)
+        self.maxLightningChain = max(0, maxLightningChain)
+        self.centerBucketHits = max(0, centerBucketHits)
+        self.totalFireballsUsed = max(0, totalFireballsUsed)
+        self.maxComboEver = max(0, maxComboEver)
+        self.totalShotsFired = max(0, totalShotsFired)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.totalPops = max(0, try c.decodeIfPresent(Int.self, forKey: .totalPops) ?? 0)
+        self.totalDrops = max(0, try c.decodeIfPresent(Int.self, forKey: .totalDrops) ?? 0)
+        self.maxSingleDrop = max(0, try c.decodeIfPresent(Int.self, forKey: .maxSingleDrop) ?? 0)
+        self.totalBankShots = max(0, try c.decodeIfPresent(Int.self, forKey: .totalBankShots) ?? 0)
+        self.maxBankShotsInRun = max(0, try c.decodeIfPresent(Int.self, forKey: .maxBankShotsInRun) ?? 0)
+        self.totalIceCracked = max(0, try c.decodeIfPresent(Int.self, forKey: .totalIceCracked) ?? 0)
+        self.totalLightningRowsCleared = max(0, try c.decodeIfPresent(Int.self, forKey: .totalLightningRowsCleared) ?? 0)
+        self.maxLightningChain = max(0, try c.decodeIfPresent(Int.self, forKey: .maxLightningChain) ?? 0)
+        self.centerBucketHits = max(0, try c.decodeIfPresent(Int.self, forKey: .centerBucketHits) ?? 0)
+        self.totalFireballsUsed = max(0, try c.decodeIfPresent(Int.self, forKey: .totalFireballsUsed) ?? 0)
+        self.maxComboEver = max(0, try c.decodeIfPresent(Int.self, forKey: .maxComboEver) ?? 0)
+        self.totalShotsFired = max(0, try c.decodeIfPresent(Int.self, forKey: .totalShotsFired) ?? 0)
+    }
+}
+
 public struct PlayerProgress: Equatable, Codable, Sendable {
     public static let storageKey = "whiskers.progress.v1"
     public static let defaultEndlessSeed: UInt64 = 0xB0BB_1E50_0001
@@ -421,6 +556,10 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     public var dailyStreak: Int
     public var lastCompletedDailyKey: String?
     public var unlockedDailyFactIds: Set<Int>
+    public var stats: PlayerStats
+    public var unlockedAnimalIds: Set<String>
+    public var selectedCompanionId: String?
+    public var seenMechanicTips: Set<MechanicTip>
 
     public init(
         highestUnlockedStage: Int = 1,
@@ -430,7 +569,11 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         dailyBestScores: [String: Int] = [:],
         dailyStreak: Int = 0,
         lastCompletedDailyKey: String? = nil,
-        unlockedDailyFactIds: Set<Int> = []
+        unlockedDailyFactIds: Set<Int> = [],
+        stats: PlayerStats = PlayerStats(),
+        unlockedAnimalIds: Set<String> = SanctuaryCatalog.starterIds,
+        selectedCompanionId: String? = nil,
+        seenMechanicTips: Set<MechanicTip> = []
     ) {
         self.highestUnlockedStage = max(1, min(30, highestUnlockedStage))
         self.stageRecords = stageRecords
@@ -440,6 +583,10 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         self.dailyStreak = max(0, dailyStreak)
         self.lastCompletedDailyKey = lastCompletedDailyKey
         self.unlockedDailyFactIds = Set(unlockedDailyFactIds.filter { $0 >= 1 && $0 <= 30 })
+        self.stats = stats
+        self.unlockedAnimalIds = unlockedAnimalIds.union(SanctuaryCatalog.starterIds)
+        self.selectedCompanionId = selectedCompanionId
+        self.seenMechanicTips = seenMechanicTips
     }
 
     public init(from decoder: Decoder) throws {
@@ -454,6 +601,75 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         self.lastCompletedDailyKey = try c.decodeIfPresent(String.self, forKey: .lastCompletedDailyKey)
         let rawDailyFacts = try c.decodeIfPresent(Set<Int>.self, forKey: .unlockedDailyFactIds) ?? []
         self.unlockedDailyFactIds = Set(rawDailyFacts.filter { $0 >= 1 && $0 <= 30 })
+        self.stats = try c.decodeIfPresent(PlayerStats.self, forKey: .stats) ?? PlayerStats()
+        let rawAnimals = try c.decodeIfPresent(Set<String>.self, forKey: .unlockedAnimalIds) ?? []
+        self.unlockedAnimalIds = rawAnimals.union(SanctuaryCatalog.starterIds)
+        self.selectedCompanionId = try c.decodeIfPresent(String.self, forKey: .selectedCompanionId)
+        self.seenMechanicTips = try c.decodeIfPresent(Set<MechanicTip>.self, forKey: .seenMechanicTips) ?? []
+    }
+
+    public mutating func markTipSeen(_ tip: MechanicTip) {
+        seenMechanicTips.insert(tip)
+    }
+
+    public func isAnimalUnlocked(_ id: String, unlockAll: Bool) -> Bool {
+        if unlockAll { return SanctuaryCatalog.animal(id: id) != nil }
+        return unlockedAnimalIds.contains(id) || SanctuaryCatalog.starterIds.contains(id)
+    }
+
+    @discardableResult
+    public mutating func evaluateSanctuaryUnlocks() -> [String] {
+        unlockedAnimalIds.formUnion(SanctuaryCatalog.starterIds)
+        var newlyUnlocked: [String] = []
+        for animal in SanctuaryCatalog.animals {
+            guard !unlockedAnimalIds.contains(animal.id) else { continue }
+            if animal.unlockGoal.isSatisfied(by: self) {
+                unlockedAnimalIds.insert(animal.id)
+                newlyUnlocked.append(animal.id)
+            }
+        }
+        return newlyUnlocked
+    }
+
+    public func activeCompanion(for world: WorldTheme, unlockAll: Bool) -> SanctuaryAnimal {
+        if let selected = selectedCompanionId,
+           isAnimalUnlocked(selected, unlockAll: unlockAll),
+           let animal = SanctuaryCatalog.animal(id: selected) {
+            return animal
+        }
+        return SanctuaryCatalog.starterAnimal(for: world)
+    }
+
+    public func nextUnlockCandidate(unlockAll: Bool) -> SanctuaryAnimal? {
+        let locked = SanctuaryCatalog.animals.filter { !isAnimalUnlocked($0.id, unlockAll: unlockAll) }
+        guard !locked.isEmpty else { return nil }
+        return locked.max { lhs, rhs in
+            let lp = lhs.unlockGoal.progress(for: self)
+            let rp = rhs.unlockGoal.progress(for: self)
+            let lFrac = Double(lp.current) / Double(max(1, lp.target))
+            let rFrac = Double(rp.current) / Double(max(1, rp.target))
+            if lFrac != rFrac { return lFrac < rFrac }
+            return lhs.voiceIndex > rhs.voiceIndex
+        }
+    }
+
+    public mutating func recordShotResolution(_ resolution: ShotResolution, runBankShots: Int) {
+        stats.totalShotsFired += 1
+        stats.totalPops += resolution.popped.count
+        stats.totalDrops += resolution.dropped.count
+        stats.maxSingleDrop = max(stats.maxSingleDrop, resolution.dropped.count)
+        if resolution.bankShotMatch {
+            stats.totalBankShots += 1
+        }
+        stats.maxBankShotsInRun = max(stats.maxBankShotsInRun, runBankShots)
+        stats.totalIceCracked += resolution.crackedIce.count
+        stats.totalLightningRowsCleared += resolution.lightningRows.count
+        stats.maxLightningChain = max(stats.maxLightningChain, resolution.lightningRows.count)
+        stats.centerBucketHits += resolution.bucketHits.filter { $0 == 2 }.count
+        if resolution.fireballPierced {
+            stats.totalFireballsUsed += 1
+        }
+        stats.maxComboEver = max(stats.maxComboEver, resolution.comboCount)
     }
 
     public func isStageUnlocked(_ stageId: Int, unlockAll: Bool) -> Bool {

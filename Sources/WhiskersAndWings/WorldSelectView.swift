@@ -134,6 +134,17 @@ struct WorldSelectView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
 
+                if stage.objective != .clearAll {
+                    HStack(spacing: 4) {
+                        Image(systemName: objectiveIcon(for: stage.objective))
+                            .font(.system(size: 10, weight: .bold))
+                        Text(stage.objective.badgeTitle)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(unlocked ? Color.orange : .secondary)
+                    .lineLimit(1)
+                }
+
                 Spacer(minLength: 2)
 
                 HStack(spacing: 6) {
@@ -175,6 +186,14 @@ struct WorldSelectView: View {
         .accessibilityLabel(
             "Stage \(stage.id): \(stage.name), \(unlocked ? "\(record?.stars ?? 0) stars" : "locked")\(factDiscovered ? ", field note discovered" : "")"
         )
+    }
+
+    private func objectiveIcon(for objective: StageObjective) -> String {
+        switch objective {
+        case .clearAll: return "sparkles"
+        case .rescueLanterns: return "sun.max.fill"
+        case .shotLimit: return "leaf.fill"
+        }
     }
 
     private func starsRow(count: Int) -> some View {

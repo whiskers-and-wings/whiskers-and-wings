@@ -1,7 +1,7 @@
 import Foundation
 
-/// 30 handcrafted, ceiling-anchored Puzzle stages designed for the tall 11×19 alternating hex grid
-/// (each stage starts 10–12 rows deep, leaving 7–9 empty rows of open firing/bouncing space below).
+/// 30 handcrafted, ceiling-anchored Puzzle stages designed for the tall 11×23 alternating hex grid
+/// (each stage starts 10–12 rows deep, leaving 11–13 empty rows of open firing/bouncing space below).
 /// Layout legend:
 ///   R/B/G/Y/P/O = Classic colors | r/b/g/y/p/o = Frosted Ice (cracks on adjacent pop)
 ///   # = Iron/Stone | * = Lightning (clears entire row) | C/M/W = Chameleon (R↔B / G↔Y / P↔O) | . = Empty
@@ -26,6 +26,7 @@ public enum StageCatalog {
         allowSpecials: Bool,
         specialProbability: Double,
         parShots: Int,
+        objective: StageObjective = .clearAll,
         rows: [String]
     ) -> StageDefinition {
         var layout: [HexCoord: BubbleKind] = [:]
@@ -88,14 +89,15 @@ public enum StageCatalog {
             parShots: parShots,
             initialParity: 0,
             layout: layout,
-            palette: palette
+            palette: palette,
+            objective: objective
         )
     }
 
     private static func buildAllStages() -> [StageDefinition] {
         [
             // =========================================================================
-            // WORLD 1: COASTAL GLASS (Stages 1–10) — 10–11 rows deep, 3–4 colors
+            // WORLD 1: RED PANDA GROVE (Stages 1–10) — 10–11 rows deep, 3–4 colors
             // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
@@ -117,6 +119,7 @@ public enum StageCatalog {
             makeStage(
                 id: 2, world: .redPandaGrove, name: "Mossy Fork",
                 shotsPerCeilingDrop: 10, allowSpecials: false, specialProbability: 0.0, parShots: 18,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 1), HexCoord(row: 0, col: 9)]),
                 rows: [
                     "RRRR...BBBB",
                     "RRR....BBB",
@@ -149,6 +152,7 @@ public enum StageCatalog {
             makeStage(
                 id: 4, world: .redPandaGrove, name: "Red Tail Arch",
                 shotsPerCeilingDrop: 9, allowSpecials: false, specialProbability: 0.0, parShots: 20,
+                objective: .shotLimit(maxShots: 28),
                 rows: [
                     "BBBYYYYYBBB",
                     "BBYYYYYYBB",
@@ -165,6 +169,7 @@ public enum StageCatalog {
             makeStage(
                 id: 5, world: .redPandaGrove, name: "Berry Canopy",
                 shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.06, parShots: 19,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 0), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 10)]),
                 rows: [
                     "RR..RRR..RR",
                     "R...BBB..R",
@@ -216,6 +221,7 @@ public enum StageCatalog {
             makeStage(
                 id: 8, world: .redPandaGrove, name: "Dawn Clearing",
                 shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.08, parShots: 22,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 2), HexCoord(row: 0, col: 6), HexCoord(row: 0, col: 10)]),
                 rows: [
                     "R.B.G.Y.R.B",
                     "RRBBGGYYRR",
@@ -266,7 +272,7 @@ public enum StageCatalog {
             ),
 
             // =========================================================================
-            // WORLD 2: PRISM CAVERN (Stages 11–20) — 11–12 rows deep, 5–6 colors + Stone
+            // WORLD 2: SUNLIT CAT LOFT (Stages 11–20) — 11–12 rows deep, 5–6 colors + Stone
             // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
@@ -289,6 +295,7 @@ public enum StageCatalog {
             makeStage(
                 id: 12, world: .sunlitCatLoft, name: "Velvet Paws",
                 shotsPerCeilingDrop: 9, allowSpecials: true, specialProbability: 0.10, parShots: 22,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 1), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 9)]),
                 rows: [
                     "GGG.BBB.PPP",
                     "GG..BB..PP",
@@ -323,6 +330,7 @@ public enum StageCatalog {
             makeStage(
                 id: 14, world: .sunlitCatLoft, name: "Biscuit Cushion",
                 shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.11, parShots: 25,
+                objective: .shotLimit(maxShots: 34),
                 rows: [
                     "OOYYYYYYYOO",
                     "O#YYYYYY#O",
@@ -340,6 +348,7 @@ public enum StageCatalog {
             makeStage(
                 id: 15, world: .sunlitCatLoft, name: "Curtain Climb",
                 shotsPerCeilingDrop: 8, allowSpecials: true, specialProbability: 0.11, parShots: 26,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 1), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 9)]),
                 rows: [
                     "RRBBBBBBBRR",
                     "RBBBBBBBBR",
@@ -411,6 +420,7 @@ public enum StageCatalog {
             makeStage(
                 id: 19, world: .sunlitCatLoft, name: "Moonlit Sill",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 27,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 0), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 10)]),
                 rows: [
                     "RRYYBBGGRRY",
                     "#YYBBGGRR#",
@@ -433,7 +443,7 @@ public enum StageCatalog {
                     "OO#######OO",
                     "OPRRRRRRPO",
                     "BBPP#*#PPBB",
-                    "BGGyyyyGGB",
+                    "BGGy*yyGGB",
                     "RRRR###RRRR",
                     "R#BBPPPBB#",
                     "GGGG#*#GGGG",
@@ -446,7 +456,7 @@ public enum StageCatalog {
             ),
 
             // =========================================================================
-            // WORLD 3: DEEP COSMOS (Stages 21–30) — 11–12 rows deep, 6 colors + Stone
+            // WORLD 3: SONGBIRD CANOPY (Stages 21–30) — 11–12 rows deep, 6 colors + Stone
             // Even rows: 11 chars | Odd rows: 10 chars
             // =========================================================================
             makeStage(
@@ -470,6 +480,7 @@ public enum StageCatalog {
             makeStage(
                 id: 22, world: .songbirdCanopy, name: "Blossom Bough",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 27,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 1), HexCoord(row: 0, col: 9)]),
                 rows: [
                     "RRRR...BBBB",
                     "R#RR...BB#",
@@ -524,6 +535,7 @@ public enum StageCatalog {
             makeStage(
                 id: 25, world: .songbirdCanopy, name: "Pebble Shore",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.14, parShots: 29,
+                objective: .shotLimit(maxShots: 38),
                 rows: [
                     "OO#######OO",
                     "O#PPPPPP#O",
@@ -542,6 +554,7 @@ public enum StageCatalog {
             makeStage(
                 id: 26, world: .songbirdCanopy, name: "Dew Feather",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.13, parShots: 28,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 1), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 9)]),
                 rows: [
                     "BBBBGGGGGGG",
                     "B#RRYYYYR#",
@@ -596,6 +609,7 @@ public enum StageCatalog {
             makeStage(
                 id: 29, world: .songbirdCanopy, name: "Twilight Wing",
                 shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.15, parShots: 31,
+                objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 0), HexCoord(row: 1, col: 4), HexCoord(row: 0, col: 10)]),
                 rows: [
                     "PP#######PP",
                     "P#OOYYYOO#",

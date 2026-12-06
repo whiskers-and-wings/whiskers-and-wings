@@ -574,6 +574,59 @@ enum WingspanArtwork {
     }
 }
 
+/// Reusable Wingspan specimen portrait view for any of the 18 collectible Sanctuary animals.
+struct AnimalPortraitView: View {
+    let animal: SanctuaryAnimal
+    let mood: CompanionMood
+    let size: CGFloat
+    var locked: Bool = false
+
+    var body: some View {
+        let badge: String? = {
+            if locked { return nil }
+            switch mood {
+            case .victory: return "★"
+            case .celebrate: return "✨"
+            case .danger: return "!"
+            default: return nil
+            }
+        }()
+        ZStack(alignment: .topTrailing) {
+            if let custom = ArtAssets.image(named: animal.assetName) {
+                custom
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .saturation(locked ? 0.0 : 1.0)
+                    .contrast(locked ? 0.45 : 1.0)
+                    .opacity(locked ? 0.32 : 1.0)
+                    .clipShape(Circle())
+                    .overlay {
+                        if locked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: max(12, size * 0.28), weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+            } else {
+                CompanionPortraitView(world: animal.world, mood: locked ? .idle : mood, size: size)
+                    .saturation(locked ? 0.0 : 1.0)
+                    .opacity(locked ? 0.35 : 1.0)
+            }
+
+            if let badge {
+                Text(badge)
+                    .font(.system(size: max(9, size * 0.20), weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(mood == .danger ? Color.red : Color.orange, in: Capsule())
+                    .offset(x: 2, y: -2)
+            }
+        }
+    }
+}
+
 /// Reusable Wingspan specimen portrait view (uses custom PNG in `Resources/Art/` if supplied,
 /// otherwise renders the crisp animated Canvas illustration).
 struct CompanionPortraitView: View {

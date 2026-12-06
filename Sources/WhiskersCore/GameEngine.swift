@@ -8,11 +8,13 @@ public struct GameEngine: Equatable, Sendable {
     public static let comboChargeThreshold = 5
 
     public let mode: GameMode
+    public let companionTrait: CompanionTrait?
     public private(set) var status: GameStatus
     public private(set) var grid: HexGrid
     public private(set) var rng: DeterministicRNG
     public private(set) var currentBubble: BubbleKind
     public private(set) var nextBubble: BubbleKind
+    public private(set) var upcomingBubble: BubbleKind?
     public private(set) var activeProjectile: ActiveProjectile?
     public private(set) var aimAngleRadians: Double
     public private(set) var score: Int
@@ -23,32 +25,73 @@ public struct GameEngine: Equatable, Sendable {
     public private(set) var missesUntilRowPush: Int
     public private(set) var poppedCount: Int
     public private(set) var droppedCount: Int
+    public private(set) var bankShotCount: Int
     public private(set) var endlessRowsPushed: Int
+    public private(set) var remainingLanternCoords: Set<HexCoord>
     public private(set) var lastResolution: ShotResolution?
     public let stageDefinition: StageDefinition?
 
+    public var fireballChargeThreshold: Int {
+        companionTrait == .fasterFireball ? 4 : Self.comboChargeThreshold
+    }
+
     public var fireballReady: Bool {
-        comboCharge >= Self.comboChargeThreshold && currentBubble != .fireball
+        comboCharge >= fireballChargeThreshold && currentBubble != .fireball
     }
 
     public var worldTheme: WorldTheme {
         stageDefinition?.world ?? .redPandaGrove
     }
 
-    public init(stageId: Int, seed: UInt64? = nil) {
+    public var stageObjective: StageObjective {
+        stageDefinition?.objective ?? .clearAll
+    }
+
+    public var totalLanternCount: Int {
+        guard case let .rescueLanterns(coords) = stageObjective else { return 0 }
+        return coords.count
+    }
+
+    public var remainingShotBudget: Int? {
+        guard case let .shotLimit(maxShots) = stageObjective else { return nil }
+        return max(0, maxShots - shotsFired)
+    }
+
+    public var objectiveSummary: String {
+        switch stageObjective {
+        case .clearAll:
+            return "Clear all bubbles"
+        case let .rescueLanterns(coords):
+            let freed = coords.count - remainingLanternCoords.count
+            return "Lanterns freed: \(freed)/\(coords.count)"
+        case let .shotLimit(maxShots):
+            let left = max(0, maxShots - shotsFired)
+            return "Zen shots left: \(left)"
+        }
+    }
+
+    public init(stageId: Int, seed: UInt64? = nil, companionTrait: CompanionTrait? = nil) {
         let stage = StageCatalog.stage(id: stageId) ?? StageCatalog.stages[0]
         let resolvedSeed = seed ?? (0x57A6_E000_0000_0000 ^ UInt64(stage.id) &* 0x9E37_79B9_7F4A_7C15)
-        self.init(mode: .puzzle(stageId: stage.id), stage: stage, seed: resolvedSeed)
+        self.init(mode: .puzzle(stageId: stage.id), stage: stage, seed: resolvedSeed, companionTrait: companionTrait)
     }
 
-    public init(dailyDateKey: String) {
+    internal init(customStage: StageDefinition, seed: UInt64, companionTrait: CompanionTrait? = nil, initialBubble: BubbleKind? = nil) {
+        self.init(mode: .puzzle(stageId: customStage.id), stage: customStage, seed: seed, companionTrait: companionTrait)
+        if let initialBubble {
+            self.currentBubble = initialBubble
+        }
+    }
+
+    public init(dailyDateKey: String, companionTrait: CompanionTrait? = nil) {
         let stage = DailyChallenge.stage(forDateKey: dailyDateKey)
         let seed = DailyChallenge.seed(forDateKey: dailyDateKey) ^ 0xDA11_7000_0000_0001
-        self.init(mode: .daily(dateKey: dailyDateKey, seed: seed), stage: stage, seed: seed)
+        self.init(mode: .daily(dateKey: dailyDateKey, seed: seed), stage: stage, seed: seed, companionTrait: companionTrait)
     }
 
-    private init(mode: GameMode, stage: StageDefinition, seed: UInt64) {
+    private init(mode: GameMode, stage: StageDefinition, seed: UInt64, companionTrait: CompanionTrait?) {
         self.mode = mode
+        self.companionTrait = companionTrait
         self.stageDefinition = stage
         self.status = .ready
         self.grid = HexGrid(parityOffset: stage.initialParity, ceilingDropOffset: 0, cells: stage.layout)
@@ -58,22 +101,31 @@ public struct GameEngine: Equatable, Sendable {
         self.comboCount = 0
         self.comboCharge = 0
         self.shotsFired = 0
-        self.shotsUntilCeilingDrop = stage.shotsPerCeilingDrop
+        self.shotsUntilCeilingDrop = stage.shotsPerCeilingDrop + (companionTrait == .extraCeilingShot ? 1 : 0)
         self.missesUntilRowPush = 0
         self.poppedCount = 0
         self.droppedCount = 0
+        self.bankShotCount = 0
         self.endlessRowsPushed = 0
+        if case let .rescueLanterns(coords) = stage.objective {
+            self.remainingLanternCoords = coords.filter { stage.layout[$0] != nil }
+        } else {
+            self.remainingLanternCoords = []
+        }
         self.activeProjectile = nil
         self.lastResolution = nil
 
         self.currentBubble = .color(.red)
         self.nextBubble = .color(.blue)
+        self.upcomingBubble = nil
         self.currentBubble = drawNextBubble(allowSpecial: false)
         self.nextBubble = drawNextBubble(allowSpecial: stage.allowSpecials)
+        self.upcomingBubble = drawNextBubble(allowSpecial: stage.allowSpecials)
     }
 
-    public init(endlessSeed: UInt64) {
+    public init(endlessSeed: UInt64, companionTrait: CompanionTrait? = nil) {
         self.mode = .endless(seed: endlessSeed)
+        self.companionTrait = companionTrait
         self.stageDefinition = nil
         self.status = .ready
         self.grid = HexGrid(parityOffset: 0, ceilingDropOffset: 0)
@@ -87,7 +139,9 @@ public struct GameEngine: Equatable, Sendable {
         self.missesUntilRowPush = Self.endlessMissesPerRowPush
         self.poppedCount = 0
         self.droppedCount = 0
+        self.bankShotCount = 0
         self.endlessRowsPushed = 0
+        self.remainingLanternCoords = []
         self.activeProjectile = nil
         self.lastResolution = nil
 
@@ -109,12 +163,14 @@ public struct GameEngine: Equatable, Sendable {
 
         self.currentBubble = .color(.red)
         self.nextBubble = .color(.blue)
+        self.upcomingBubble = nil
         self.currentBubble = drawNextBubble(allowSpecial: false)
         self.nextBubble = drawNextBubble(allowSpecial: true)
+        self.upcomingBubble = drawNextBubble(allowSpecial: true)
     }
 
     internal mutating func debugSetComboCharge(_ value: Int) {
-        comboCharge = max(0, min(Self.comboChargeThreshold, value))
+        comboCharge = max(0, min(fireballChargeThreshold, value))
     }
 
     public mutating func setAimAngle(_ radians: Double) {
@@ -127,7 +183,8 @@ public struct GameEngine: Equatable, Sendable {
             origin: HexGrid.launcherOrigin,
             angleRadians: aimAngleRadians,
             maxBounces: 1,
-            piercing: currentBubble == .fireball
+            piercing: currentBubble == .fireball,
+            bubbleKind: currentBubble == .fireball ? nil : currentBubble
         )
     }
 
@@ -243,6 +300,7 @@ public struct GameEngine: Equatable, Sendable {
             snapPosition: projectile.position,
             bombDetonated: false,
             fireballPierced: true,
+            bouncedDuringFlight: projectile.bouncedDuringFlight,
             poppedPlacements: poppedPlacements,
             crackedPlacements: crackedPlacements,
             lightningRows: lightningRows.sorted(),
@@ -332,6 +390,7 @@ public struct GameEngine: Equatable, Sendable {
             snapPosition: snapPosition,
             bombDetonated: bombDetonated,
             fireballPierced: false,
+            bouncedDuringFlight: projectile.bouncedDuringFlight,
             poppedPlacements: poppedPlacements,
             crackedPlacements: crackedPlacements,
             lightningRows: lightningRows.sorted(),
@@ -345,6 +404,7 @@ public struct GameEngine: Equatable, Sendable {
         snapPosition: Point2D,
         bombDetonated: Bool,
         fireballPierced: Bool,
+        bouncedDuringFlight: Bool,
         poppedPlacements: [BubblePlacement],
         crackedPlacements: [BubblePlacement],
         lightningRows: [Int],
@@ -362,7 +422,12 @@ public struct GameEngine: Equatable, Sendable {
                     droppedPlacements.append(BubblePlacement(coord: coord, kind: kind, position: pos))
                     let bIndex = HexGrid.bucketIndex(forX: pos.x)
                     bucketHits.append(bIndex)
-                    bucketBonus += HexGrid.bucketValues[bIndex]
+                    let baseBucket = HexGrid.bucketValues[bIndex]
+                    if bIndex == 2 && companionTrait == .wideCenterBucket {
+                        bucketBonus += Int((Double(baseBucket) * 1.25).rounded())
+                    } else {
+                        bucketBonus += baseBucket
+                    }
                 }
             }
         }
@@ -371,7 +436,7 @@ public struct GameEngine: Equatable, Sendable {
         if didPop {
             comboCount += 1
             if countTowardCharge {
-                comboCharge = min(Self.comboChargeThreshold, comboCharge + 1)
+                comboCharge = min(fireballChargeThreshold, comboCharge + 1)
             }
         } else {
             comboCount = 0
@@ -382,8 +447,17 @@ public struct GameEngine: Equatable, Sendable {
 
         let multiplier = Self.comboMultiplier(forCombo: max(1, comboCount))
         let basePopScore = Int((Double(poppedPlacements.count * 10) * multiplier).rounded())
-        let dropBonus = Self.dropBonus(forDroppedCount: droppedPlacements.count)
-        let scoreAwarded = basePopScore + dropBonus + bucketBonus
+        let bankShotMatch = bouncedDuringFlight && didPop
+        let bankRate = (companionTrait == .bankShotMastery) ? 0.75 : 0.50
+        let bankShotBonus = bankShotMatch ? Int((Double(basePopScore) * bankRate).rounded()) : 0
+        if bankShotMatch {
+            bankShotCount += 1
+        }
+        let rawDropBonus = Self.dropBonus(forDroppedCount: droppedPlacements.count)
+        let dropBonus = (companionTrait == .avalancheBonus && rawDropBonus > 0)
+            ? Int((Double(rawDropBonus) * 1.15).rounded())
+            : rawDropBonus
+        let scoreAwarded = basePopScore + bankShotBonus + dropBonus + bucketBonus
 
         score += scoreAwarded
         poppedCount += poppedPlacements.count
@@ -395,13 +469,35 @@ public struct GameEngine: Equatable, Sendable {
             Double($0 + preDropCeilingOffset) * HexGrid.rowHeight + HexGrid.bubbleRadius
         }
 
+        // Permanently mark any popped or dropped lantern targets as freed (never resurrected by later snaps).
+        if !remainingLanternCoords.isEmpty {
+            for placement in poppedPlacements {
+                remainingLanternCoords.remove(placement.coord)
+            }
+            for placement in droppedPlacements {
+                remainingLanternCoords.remove(placement.coord)
+            }
+        }
+
         // Cycle any remaining Chameleon bubbles after every settled shot.
         grid.cycleChameleons()
 
         var ceilingDropped = false
         var endlessRowPushed = false
 
-        if grid.cells.isEmpty {
+        let objectiveCleared: Bool
+        switch mode {
+        case .puzzle, .daily:
+            if case .rescueLanterns = stageObjective {
+                objectiveCleared = remainingLanternCoords.isEmpty || grid.cells.isEmpty
+            } else {
+                objectiveCleared = grid.cells.isEmpty
+            }
+        case .endless:
+            objectiveCleared = grid.cells.isEmpty
+        }
+
+        if objectiveCleared {
             switch mode {
             case .puzzle, .daily:
                 if let stage = stageDefinition {
@@ -420,13 +516,21 @@ public struct GameEngine: Equatable, Sendable {
                 status = .ready
             }
         } else {
+            var outOfShots = false
             switch mode {
             case .puzzle, .daily:
-                shotsUntilCeilingDrop -= 1
-                if shotsUntilCeilingDrop <= 0 {
-                    grid.ceilingDropOffset += 1
-                    ceilingDropped = true
-                    shotsUntilCeilingDrop = stageDefinition?.shotsPerCeilingDrop ?? 8
+                if case let .shotLimit(maxShots) = stageObjective {
+                    // Calm Zen Shot-Limit stages never drop the ceiling; player wins by clearing within maxShots.
+                    if shotsFired >= maxShots {
+                        outOfShots = true
+                    }
+                } else {
+                    shotsUntilCeilingDrop -= 1
+                    if shotsUntilCeilingDrop <= 0 {
+                        grid.ceilingDropOffset += 1
+                        ceilingDropped = true
+                        shotsUntilCeilingDrop = stageDefinition?.shotsPerCeilingDrop ?? 8
+                    }
                 }
             case .endless:
                 if !didPop {
@@ -442,7 +546,7 @@ public struct GameEngine: Equatable, Sendable {
                 }
             }
 
-            if grid.hasReachedDangerLine() {
+            if outOfShots || grid.hasReachedDangerLine() {
                 status = .lost
             } else {
                 status = .ready
@@ -468,6 +572,8 @@ public struct GameEngine: Equatable, Sendable {
             scoreAwarded: scoreAwarded,
             dropBonus: dropBonus,
             bucketBonus: bucketBonus,
+            bankShotMatch: bankShotMatch,
+            bankShotBonus: bankShotBonus,
             comboCount: comboCount,
             ceilingDropped: ceilingDropped,
             endlessRowPushed: endlessRowPushed,
@@ -489,7 +595,15 @@ public struct GameEngine: Equatable, Sendable {
         case .endless:
             specialsAllowed = true
         }
-        nextBubble = drawNextBubble(allowSpecial: specialsAllowed)
+        if let queued = upcomingBubble {
+            nextBubble = queued
+            if case let .color(color) = nextBubble, !remaining.isEmpty, !remaining.contains(color) {
+                nextBubble = .color(remaining[rng.nextInt(upperBound: remaining.count)])
+            }
+        } else {
+            nextBubble = drawNextBubble(allowSpecial: specialsAllowed)
+        }
+        upcomingBubble = drawNextBubble(allowSpecial: specialsAllowed)
     }
 
     private mutating func drawNextBubble(allowSpecial: Bool) -> BubbleKind {

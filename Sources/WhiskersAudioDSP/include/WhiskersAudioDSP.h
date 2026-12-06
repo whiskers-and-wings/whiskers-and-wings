@@ -22,7 +22,8 @@ typedef enum BubbleSFXKind {
     BUBBLE_SFX_BUCKET = 10,
     BUBBLE_SFX_FIREBALL = 11,
     BUBBLE_SFX_ICE_CRACK = 12,
-    BUBBLE_SFX_LIGHTNING = 13
+    BUBBLE_SFX_LIGHTNING = 13,
+    BUBBLE_SFX_ANIMAL_CALL = 14
 } BubbleSFXKind;
 
 typedef struct BubbleAudioSynth BubbleAudioSynth;

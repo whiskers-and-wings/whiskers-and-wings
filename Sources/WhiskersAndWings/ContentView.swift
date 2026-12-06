@@ -23,6 +23,8 @@ public struct ContentView: View {
             switch appState.screen {
             case .home:
                 HomeView(appState: appState)
+            case .sanctuary:
+                SanctuaryView(appState: appState)
             case .worldSelect:
                 WorldSelectView(appState: appState)
             case .fieldGuide:

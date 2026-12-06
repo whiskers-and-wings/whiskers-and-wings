@@ -14,47 +14,47 @@ enum BubblePalette {
 
     static func sphereColors(for color: BubbleColor) -> SphereColors {
         switch color {
-        case .red:
+        case .red: // Botanical Rose-Berry Ruby
             return SphereColors(
-                light: Color(red: 1.00, green: 0.48, blue: 0.52),
-                core: Color(red: 0.90, green: 0.16, blue: 0.27),
-                deep: Color(red: 0.52, green: 0.05, blue: 0.14),
-                glow: Color(red: 1.00, green: 0.32, blue: 0.40)
+                light: Color(red: 1.00, green: 0.56, blue: 0.58),
+                core: Color(red: 0.85, green: 0.21, blue: 0.29),
+                deep: Color(red: 0.48, green: 0.07, blue: 0.14),
+                glow: Color(red: 0.96, green: 0.36, blue: 0.42)
             )
-        case .blue:
+        case .blue: // Kingfisher River Sapphire
             return SphereColors(
-                light: Color(red: 0.45, green: 0.78, blue: 1.00),
-                core: Color(red: 0.12, green: 0.48, blue: 0.95),
-                deep: Color(red: 0.05, green: 0.20, blue: 0.56),
-                glow: Color(red: 0.25, green: 0.65, blue: 1.00)
+                light: Color(red: 0.52, green: 0.84, blue: 0.98),
+                core: Color(red: 0.14, green: 0.50, blue: 0.86),
+                deep: Color(red: 0.06, green: 0.23, blue: 0.49),
+                glow: Color(red: 0.28, green: 0.68, blue: 0.95)
             )
-        case .green:
+        case .green: // Bamboo Moss Emerald
             return SphereColors(
-                light: Color(red: 0.48, green: 0.95, blue: 0.68),
-                core: Color(red: 0.10, green: 0.72, blue: 0.40),
-                deep: Color(red: 0.04, green: 0.36, blue: 0.19),
-                glow: Color(red: 0.22, green: 0.88, blue: 0.52)
+                light: Color(red: 0.56, green: 0.92, blue: 0.68),
+                core: Color(red: 0.16, green: 0.66, blue: 0.39),
+                deep: Color(red: 0.06, green: 0.34, blue: 0.19),
+                glow: Color(red: 0.30, green: 0.82, blue: 0.52)
             )
-        case .yellow:
+        case .yellow: // Wildflower Honey Amber
             return SphereColors(
-                light: Color(red: 1.00, green: 0.93, blue: 0.48),
-                core: Color(red: 0.96, green: 0.72, blue: 0.08),
-                deep: Color(red: 0.60, green: 0.38, blue: 0.02),
-                glow: Color(red: 1.00, green: 0.82, blue: 0.20)
+                light: Color(red: 1.00, green: 0.93, blue: 0.54),
+                core: Color(red: 0.93, green: 0.69, blue: 0.12),
+                deep: Color(red: 0.57, green: 0.36, blue: 0.04),
+                glow: Color(red: 0.98, green: 0.81, blue: 0.24)
             )
-        case .purple:
+        case .purple: // Wisteria Plum Amethyst
             return SphereColors(
-                light: Color(red: 0.82, green: 0.60, blue: 1.00),
-                core: Color(red: 0.56, green: 0.24, blue: 0.90),
-                deep: Color(red: 0.29, green: 0.09, blue: 0.54),
-                glow: Color(red: 0.70, green: 0.40, blue: 1.00)
+                light: Color(red: 0.85, green: 0.66, blue: 0.98),
+                core: Color(red: 0.54, green: 0.28, blue: 0.80),
+                deep: Color(red: 0.27, green: 0.10, blue: 0.48),
+                glow: Color(red: 0.70, green: 0.44, blue: 0.94)
             )
-        case .orange:
+        case .orange: // Red-Panda Russet Coral
             return SphereColors(
-                light: Color(red: 1.00, green: 0.72, blue: 0.42),
-                core: Color(red: 0.96, green: 0.43, blue: 0.12),
-                deep: Color(red: 0.58, green: 0.20, blue: 0.03),
-                glow: Color(red: 1.00, green: 0.56, blue: 0.22)
+                light: Color(red: 1.00, green: 0.74, blue: 0.46),
+                core: Color(red: 0.90, green: 0.44, blue: 0.14),
+                deep: Color(red: 0.54, green: 0.20, blue: 0.05),
+                glow: Color(red: 0.98, green: 0.58, blue: 0.24)
             )
         }
     }
@@ -365,24 +365,31 @@ enum BubblePalette {
             circle,
             with: .radialGradient(gradient, center: lightCenter, startRadius: radius * 0.08, endRadius: radius * 1.15)
         )
+        // Sea-glass inner rim glow + warm bottom caustic
         let causticRect = CGRect(
-            x: center.x - radius * 0.50,
-            y: center.y + radius * 0.30,
-            width: radius * 1.0,
-            height: radius * 0.44
-        )
-        context.fill(Path(ellipseIn: causticRect), with: .color(c.light.opacity(0.32)))
-
-        let glintRect = CGRect(
             x: center.x - radius * 0.52,
-            y: center.y - radius * 0.62,
-            width: radius * 0.56,
-            height: radius * 0.34
+            y: center.y + radius * 0.26,
+            width: radius * 1.04,
+            height: radius * 0.48
         )
-        context.fill(Path(ellipseIn: glintRect), with: .color(.white.opacity(0.58)))
+        context.fill(Path(ellipseIn: causticRect), with: .color(c.light.opacity(0.36)))
+
+        // Delicate arched specular glint (hand-blown glass feel)
+        let glintRect = CGRect(
+            x: center.x - radius * 0.50,
+            y: center.y - radius * 0.60,
+            width: radius * 0.54,
+            height: radius * 0.30
+        )
+        context.fill(Path(ellipseIn: glintRect), with: .color(.white.opacity(0.60)))
+        let dotR = max(1.0, radius * 0.09)
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x + radius * 0.22 - dotR, y: center.y - radius * 0.48 - dotR, width: dotR * 2, height: dotR * 2)),
+            with: .color(.white.opacity(0.45))
+        )
         let outlineColor: Color = increaseContrast
             ? (dark ? Color.white.opacity(0.88) : Color.black.opacity(0.70))
-            : .white.opacity(0.26)
+            : (dark ? Color.white.opacity(0.30) : c.deep.opacity(0.32))
         context.stroke(
             circle,
             with: .color(outlineColor),
@@ -400,6 +407,8 @@ enum BubblePalette {
         }
     }
 
+    /// Naturalist botanical emblems (Blossom, Dewdrop, Bamboo Leaf, Sunburst, Honeycomb, Pawprint)
+    /// providing distinct non-color silhouettes that harmonize with the Wingspan theme.
     private static func drawColorSymbol(
         in context: inout GraphicsContext,
         color: BubbleColor,
@@ -407,50 +416,81 @@ enum BubblePalette {
         radius: CGFloat,
         highContrast: Bool
     ) {
-        let opacity: Double = highContrast ? 0.92 : 0.42
-        let strokeW: CGFloat = max(1.3, radius * (highContrast ? 0.14 : 0.10))
-        let r = radius * 0.38
-        let strokeColor = (color == .yellow && highContrast)
-            ? Color.black.opacity(0.75)
+        let opacity: Double = highContrast ? 0.94 : 0.46
+        let strokeW: CGFloat = max(1.2, radius * (highContrast ? 0.13 : 0.095))
+        let r = radius * 0.40
+        let inkColor = (color == .yellow && highContrast)
+            ? Color.black.opacity(0.78)
             : Color.white.opacity(opacity)
 
         switch color {
-        case .red:
-            let ring = Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
-            context.stroke(ring, with: .color(strokeColor), lineWidth: strokeW)
-        case .blue:
-            var path = Path()
-            path.move(to: CGPoint(x: center.x, y: center.y - r))
-            path.addLine(to: CGPoint(x: center.x + r, y: center.y))
-            path.addLine(to: CGPoint(x: center.x, y: center.y + r))
-            path.addLine(to: CGPoint(x: center.x - r, y: center.y))
-            path.closeSubpath()
-            context.stroke(path, with: .color(strokeColor), lineWidth: strokeW)
-        case .green:
-            var path = Path()
-            path.move(to: CGPoint(x: center.x, y: center.y - r))
-            path.addLine(to: CGPoint(x: center.x + r * 0.95, y: center.y + r * 0.75))
-            path.addLine(to: CGPoint(x: center.x - r * 0.95, y: center.y + r * 0.75))
-            path.closeSubpath()
-            context.stroke(path, with: .color(strokeColor), lineWidth: strokeW)
-        case .yellow:
-            drawStar(in: &context, center: center, outerRadius: r * 1.05, innerRadius: r * 0.45, points: 4, fill: strokeColor)
-        case .purple:
+        case .red: // 5-petal wildflower blossom
+            for i in 0..<5 {
+                let a = Double(i) * (2.0 * .pi / 5.0) - .pi / 2.0
+                let px = center.x + CGFloat(cos(a)) * r * 0.56
+                let py = center.y + CGFloat(sin(a)) * r * 0.56
+                let pr = r * 0.36
+                context.fill(Path(ellipseIn: CGRect(x: px - pr, y: py - pr, width: pr * 2, height: pr * 2)), with: .color(inkColor.opacity(highContrast ? 0.92 : 0.85)))
+            }
+            let cr = r * 0.24
+            context.fill(Path(ellipseIn: CGRect(x: center.x - cr, y: center.y - cr, width: cr * 2, height: cr * 2)), with: .color(sphereColors(for: .red).deep.opacity(0.85)))
+
+        case .blue: // Crisp water dewdrop
+            var drop = Path()
+            drop.move(to: CGPoint(x: center.x, y: center.y - r * 1.05))
+            drop.addCurve(
+                to: CGPoint(x: center.x, y: center.y + r * 0.95),
+                control1: CGPoint(x: center.x + r * 0.92, y: center.y + r * 0.10),
+                control2: CGPoint(x: center.x + r * 0.72, y: center.y + r * 0.95)
+            )
+            drop.addCurve(
+                to: CGPoint(x: center.x, y: center.y - r * 1.05),
+                control1: CGPoint(x: center.x - r * 0.72, y: center.y + r * 0.95),
+                control2: CGPoint(x: center.x - r * 0.92, y: center.y + r * 0.10)
+            )
+            context.stroke(drop, with: .color(inkColor), style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round))
+
+        case .green: // Bamboo leaf with midrib
+            var leaf = Path()
+            let tip = CGPoint(x: center.x + r * 0.72, y: center.y - r * 0.78)
+            let base = CGPoint(x: center.x - r * 0.72, y: center.y + r * 0.78)
+            leaf.move(to: base)
+            leaf.addQuadCurve(to: tip, control: CGPoint(x: center.x - r * 0.56, y: center.y - r * 0.56))
+            leaf.addQuadCurve(to: base, control: CGPoint(x: center.x + r * 0.56, y: center.y + r * 0.56))
+            context.stroke(leaf, with: .color(inkColor), style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round))
+            var vein = Path()
+            vein.move(to: CGPoint(x: base.x + r * 0.25, y: base.y - r * 0.25))
+            vein.addLine(to: CGPoint(x: tip.x - r * 0.25, y: tip.y + r * 0.25))
+            context.stroke(vein, with: .color(inkColor.opacity(0.8)), lineWidth: max(0.9, strokeW * 0.65))
+
+        case .yellow: // 4-point sunburst
+            drawStar(in: &context, center: center, outerRadius: r * 1.08, innerRadius: r * 0.44, points: 4, fill: inkColor)
+
+        case .purple: // Botanical honeycomb hexagon
             var path = Path()
             for i in 0..<6 {
                 let angle = Double(i) * (.pi / 3.0) - .pi / 6.0
-                let pt = CGPoint(x: center.x + CGFloat(cos(angle)) * r, y: center.y + CGFloat(sin(angle)) * r)
+                let pt = CGPoint(x: center.x + CGFloat(cos(angle)) * r * 0.95, y: center.y + CGFloat(sin(angle)) * r * 0.95)
                 if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
             }
             path.closeSubpath()
-            context.stroke(path, with: .color(strokeColor), lineWidth: strokeW)
-        case .orange:
-            var path = Path()
-            path.move(to: CGPoint(x: center.x - r * 0.85, y: center.y))
-            path.addLine(to: CGPoint(x: center.x + r * 0.85, y: center.y))
-            path.move(to: CGPoint(x: center.x, y: center.y - r * 0.85))
-            path.addLine(to: CGPoint(x: center.x, y: center.y + r * 0.85))
-            context.stroke(path, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeW * 1.15, lineCap: .round))
+            context.stroke(path, with: .color(inkColor), style: StrokeStyle(lineWidth: strokeW, lineJoin: .round))
+            let dotR = r * 0.22
+            context.fill(Path(ellipseIn: CGRect(x: center.x - dotR, y: center.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(inkColor))
+
+        case .orange: // Cozy sanctuary pawprint (central pad + 3 toes)
+            let padW = r * 0.92
+            let padH = r * 0.68
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - padW * 0.5, y: center.y - padH * 0.12, width: padW, height: padH)),
+                with: .color(inkColor)
+            )
+            let toeR = r * 0.26
+            let toes: [(CGFloat, CGFloat)] = [(-0.56, -0.34), (0.0, -0.62), (0.56, -0.34)]
+            for (tx, ty) in toes {
+                let p = CGPoint(x: center.x + tx * r, y: center.y + ty * r)
+                context.fill(Path(ellipseIn: CGRect(x: p.x - toeR, y: p.y - toeR, width: toeR * 2, height: toeR * 2)), with: .color(inkColor))
+            }
         }
     }
 

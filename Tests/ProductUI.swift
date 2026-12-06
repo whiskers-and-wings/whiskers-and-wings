@@ -41,6 +41,16 @@ struct ProductUI {
                 expectedLabels: ["Whiskers & Wings", "Play Stage 1", "Daily Challenge", "Field Guide", "Worlds & Stages", "Endless Arcade", "Settings"]
             ),
             UICase(
+                name: "sanctuary-diorama-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.preferences.unlockAllStages = true
+                    state.selectedWorld = .redPandaGrove
+                    state.screen = .sanctuary
+                },
+                expectedLabels: ["My Sanctuary", "Red Panda Grove Visitors", "Rusty", "Pema", "Tenzin"]
+            ),
+            UICase(
                 name: "field-guide-light",
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in
@@ -70,6 +80,15 @@ struct ProductUI {
                 expectedLabels: ["Stage 1", "Bamboo Sprouts", "Score", "Swap", "250"]
             ),
             UICase(
+                name: "play-stage2-lantern-rescue-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.startPuzzle(stageId: 2)
+                    state.engine.setAimAngle(124.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 2", "Mossy Fork", "Lanterns", "Firefly Lantern Rescue", "Swap"]
+            ),
+            UICase(
                 name: "play-stage18-cat-loft-dark",
                 width: 393, height: 820, large: false, dark: true,
                 setup: { state in
@@ -85,7 +104,7 @@ struct ProductUI {
                     state.startPuzzle(stageId: 30)
                     state.engine.setAimAngle(118.0 * .pi / 180.0)
                 },
-                expectedLabels: ["Stage 30", "Grand Aviary", "Score", "Swap", "250"]
+                expectedLabels: ["Stage 30", "Grand Aviary", "STAGE GOAL", "SANCTUARY QUEST", "Score", "Swap", "250"]
             ),
             UICase(
                 name: "play-daily-dark",
