@@ -16,16 +16,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home-light.png" alt="Whiskers &amp; Wings Home screen in Light Mode featuring Rusty, Mochi, and Pip medallions" width="215" />
+  <img src="docs/screenshots/home-light.png" alt="Whiskers &amp; Wings Home screen in Light Mode featuring Rusty, Mochi, and Pip" width="180" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/red-panda-grove-light.png" alt="Red Panda Grove Stage 1 gameplay in Light Mode showing 1-bounce aim guide and Rusty" width="215" />
+  <img src="docs/screenshots/red-panda-grove-light.png" alt="Red Panda Grove tall scrolling Stage 1 gameplay in Light Mode showing 1-bounce aim guide, Beam meter, and Rusty" width="180" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/sunlit-cat-loft-dark.png" alt="Sunlit Cat Loft Stage 18 gameplay in Dark Mode showing frosted Ice, Lightning, and Stone bubbles with Mochi" width="215" />
+  <img src="docs/screenshots/super-beam-dark.png" alt="Win-streak Super Beam equipped in Dark Mode showing wide laser trajectory, Cancel control, and scrolling canopy" width="180" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/field-guide-light.png" alt="Collectible naturalist Field Guide in Light Mode showing unlocked Red Panda facts" width="215" />
+  <img src="docs/screenshots/sunlit-cat-loft-dark.png" alt="Sunlit Cat Loft Stage 18 gameplay in Dark Mode showing Frosted Ice, Lightning, and Stone bubbles with Mochi" width="180" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/field-guide-light.png" alt="Collectible naturalist Field Guide in Light Mode showing unlocked Red Panda facts" width="180" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/songbird-canopy-ipad-dark.png" alt="Songbird Canopy Stage 30 on iPad in Dark Mode featuring Pip the Songbird and Chameleon tiles" width="520" />
+  <img src="docs/screenshots/songbird-canopy-ipad-dark.png" alt="Songbird Canopy Stage 30 on iPad 13-inch in Dark Mode featuring Pip the Eastern Bluebird and Chameleon tiles" width="440" />
 </p>
 
 ---

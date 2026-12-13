@@ -120,6 +120,12 @@ struct WhiskersAndWingsApp: App {
             state.startPuzzle(stageId: 30)
             state.activeMechanicTip = nil
             state.engine.setAimAngle(118.0 * .pi / 180.0)
+        case "play-super-beam":
+            state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
+            state.startPuzzle(stageId: 5)
+            state.activeMechanicTip = nil
+            state.equipSuperBeam()
+            state.engine.setAimAngle(90.0 * .pi / 180.0)
         case "sanctuary":
             state.preferences.unlockAllStages = true
             state.selectedWorld = .redPandaGrove
