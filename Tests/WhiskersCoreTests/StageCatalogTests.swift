@@ -23,7 +23,7 @@ final class StageCatalogTests: XCTestCase {
             var grid = HexGrid(parityOffset: stage.initialParity)
             for (coord, kind) in stage.layout {
                 XCTAssertTrue(grid.isValidCoord(coord), "Stage \(stage.id) has invalid coord \(coord)")
-                XCTAssertLessThanOrEqual(coord.row, 11, "Stage \(stage.id) should start within top 12 rows (0...11)")
+                XCTAssertLessThanOrEqual(coord.row, 23, "Stage \(stage.id) should fit within 24 tall rows (0...23)")
                 grid.set(kind, at: coord)
             }
 
@@ -31,14 +31,25 @@ final class StageCatalogTests: XCTestCase {
             XCTAssertTrue(floating.isEmpty, "Stage \(stage.id) has unanchored floating bubbles: \(floating)")
             XCTAssertFalse(grid.remainingColors().isEmpty, "Stage \(stage.id) must have at least one matchable color")
 
-            // Verify every stage fills 10-12 starting rows (leaving 11-13 empty rows above dangerRow = 23)
-            // and spans the wider 11-column board width.
+            if case let .rescueLanterns(coords) = stage.objective {
+                XCTAssertFalse(coords.isEmpty, "Stage \(stage.id) rescue objective must have targets")
+                for coord in coords {
+                    let kind = stage.layout[coord]
+                    XCTAssertNotNil(kind, "Stage \(stage.id) lantern target \(coord) must be occupied")
+                    XCTAssertNotEqual(kind, .stone, "Stage \(stage.id) lantern target \(coord) must not be .stone")
+                }
+            }
+
+            // Verify every tall stage spans 18-24 rows (maxUsedRow 17...23), starts scrolled down,
+            // and leaves 5 open visible rows above dangerRow = 15.
             let maxUsedRow = stage.layout.keys.map(\.row).max() ?? 0
-            XCTAssertGreaterThanOrEqual(maxUsedRow, 9, "Stage \(stage.id) should start at least 10 rows deep (row 0...9+)")
-            XCTAssertLessThanOrEqual(maxUsedRow, 11, "Stage \(stage.id) should start at most 12 rows deep (row 0...11)")
-            let emptyRowsBelow = HexGrid.dangerRow - (maxUsedRow + 1)
-            XCTAssertGreaterThanOrEqual(emptyRowsBelow, 11, "Stage \(stage.id) should leave at least 11 empty rows below")
-            XCTAssertLessThanOrEqual(emptyRowsBelow, 13, "Stage \(stage.id) should leave at most 13 empty rows below")
+            XCTAssertGreaterThanOrEqual(maxUsedRow, 17, "Stage \(stage.id) should span at least 18 rows (row 0...17+)")
+            XCTAssertLessThanOrEqual(maxUsedRow, 23, "Stage \(stage.id) should span at most 24 rows (row 0...23)")
+
+            let engine = GameEngine(stageId: stage.id, seed: 42)
+            XCTAssertGreaterThanOrEqual(engine.cameraTopRow, 8.0, "Tall stage \(stage.id) should start scrolled down")
+            let visibleOpenRows = HexGrid.dangerRow - (HexGrid.targetBottomVisibleRow + 1)
+            XCTAssertEqual(visibleOpenRows, 5)
 
             let maxUsedCol = stage.layout.keys.map(\.col).max() ?? 0
             XCTAssertGreaterThanOrEqual(maxUsedCol, 8, "Stage \(stage.id) should utilize the 11-column board width")

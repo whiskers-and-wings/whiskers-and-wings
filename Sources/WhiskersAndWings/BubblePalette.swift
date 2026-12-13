@@ -5,6 +5,9 @@ import WhiskersCore
 
 /// Tactile Modern Glassy Arcade color system, living world backdrops, and bubble renderer for Light & Dark modes.
 enum BubblePalette {
+    static let beamCyan = Color(red: 0.16, green: 0.88, blue: 1.00)
+    static let superBeamGold = Color(red: 1.00, green: 0.82, blue: 0.24)
+
     struct SphereColors {
         let light: Color
         let core: Color
@@ -290,12 +293,21 @@ enum BubblePalette {
                 with: .conicGradient(ringGrad, center: center, angle: shimmer),
                 lineWidth: max(2.0, radius * 0.20)
             )
-            // Small upcoming-color pip at top-right rim
-            let pipR = max(2.4, radius * 0.24)
+            // Upcoming-color pip at top-right rim (with miniature non-color symbol when symbols are enabled)
+            let pipR = max(symbolMode == .highContrast ? 3.8 : 2.8, radius * (symbolMode == .highContrast ? 0.34 : 0.27))
             let pipCenter = CGPoint(x: center.x + radius * 0.56, y: center.y - radius * 0.56)
             let pipRect = CGRect(x: pipCenter.x - pipR, y: pipCenter.y - pipR, width: pipR * 2, height: pipR * 2)
             context.fill(Path(ellipseIn: pipRect), with: .color(sphereColors(for: alternate).core))
-            context.stroke(Path(ellipseIn: pipRect), with: .color(.white.opacity(0.9)), lineWidth: 1.0)
+            context.stroke(Path(ellipseIn: pipRect), with: .color(.white.opacity(0.92)), lineWidth: 1.0)
+            if symbolMode != .off {
+                drawColorSymbol(
+                    in: &context,
+                    color: alternate,
+                    center: pipCenter,
+                    radius: pipR * 1.15,
+                    highContrast: true
+                )
+            }
 
         case .fireball:
             let pulse = 0.85 + 0.15 * sin(time * 16.0)

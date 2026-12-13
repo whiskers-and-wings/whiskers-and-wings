@@ -13,7 +13,7 @@ import WhiskersAudioDSP
 @MainActor
 public final class SoundEffectsEngine {
     private static let startFailureCooldown: Duration = .seconds(1.5)
-    private static let deferredStopTimeout: Duration = .milliseconds(220)
+    private static let deferredStopTimeout: Duration = .milliseconds(600)
     private static let deferredStopPollInterval: Duration = .milliseconds(25)
     private static let idleAutoStopDelay: Duration = .seconds(5)
 
@@ -147,6 +147,12 @@ public final class SoundEffectsEngine {
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_BUCKET, Int32(index), 0)
         case .fireball:
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_FIREBALL, 0, 0)
+        case .beam:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_BEAM, 0, 0)
+        case .superBeam:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_SUPER_BEAM, 0, 0)
+        case .beamReady:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_BEAM_READY, 0, 0)
         case .iceCrack:
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_ICE_CRACK, 0, 0)
         case .lightning:

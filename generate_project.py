@@ -8,7 +8,7 @@ import argparse
 import hashlib
 import json
 
-MARKETING_VERSION = "0.3.0"
+MARKETING_VERSION = "0.4.0"
 
 
 def generate_project(

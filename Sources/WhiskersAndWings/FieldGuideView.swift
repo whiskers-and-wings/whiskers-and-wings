@@ -3,24 +3,26 @@ import SwiftUI
 import WhiskersCore
 #endif
 
-/// Wingspan-style naturalist Field Guide showcasing both the 30 stage Field Notes
-/// and all 18 illustrated Species Cards (54 uplifting animal facts = 84 total verified facts).
+/// Wingspan-style naturalist Field Guide focused on archival reading:
+/// browse the 30 stage Field Notes and 54 uplifting Species Lore entries by Sanctuary habitat,
+/// with direct links to My Sanctuary for auditioning calls and equipping companions.
 struct FieldGuideView: View {
-    enum GuideSection: String, CaseIterable {
-        case fieldNotes = "Stage Notes"
-        case speciesCards = "Species Cards"
+    enum GuideFilter: String, CaseIterable {
+        case stageNotes = "Stage Notes"
+        case speciesLore = "Species Lore"
     }
 
     @ObservedObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @State private var section: GuideSection = .fieldNotes
+    @State private var filter: GuideFilter = .stageNotes
 
     var body: some View {
         let worldFacts = AnimalFactCatalog.facts(in: appState.selectedWorld)
         let worldAnimals = SanctuaryCatalog.animals(in: appState.selectedWorld)
         let totalDiscoveredNotes = appState.progress.discoveredFactIds(unlockAll: appState.preferences.unlockAllStages).count
-        let totalSpecies = SanctuaryCatalog.animals.filter { isAnimalVisible($0) }.count
+        let totalSpeciesFacts = SanctuaryCatalog.animals.filter { isAnimalVisible($0) }.count * 3
+        let totalAllFacts = AnimalFactCatalog.facts.count + SanctuaryCatalog.animals.count * 3
         let worldDiscoveredNotes = worldFacts.filter { isFactVisible($0) }.count
         let worldSpeciesUnlocked = worldAnimals.filter { isAnimalVisible($0) }.count
 
@@ -33,65 +35,64 @@ struct FieldGuideView: View {
                         .font(.headline)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text("Field Guide")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(
-                    section == .fieldNotes
-                        ? "\(totalDiscoveredNotes)/\(AnimalFactCatalog.facts.count)"
-                        : "\(totalSpecies)/\(SanctuaryCatalog.animals.count)"
-                )
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(
-                    section == .fieldNotes
-                        ? "\(totalDiscoveredNotes) of \(AnimalFactCatalog.facts.count) stage field notes discovered"
-                        : "\(totalSpecies) of \(SanctuaryCatalog.animals.count) sanctuary species welcomed"
-                )
+                Text("\(totalDiscoveredNotes + totalSpeciesFacts)/\(totalAllFacts)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("\(totalDiscoveredNotes + totalSpeciesFacts) of \(totalAllFacts) naturalist facts discovered")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
 
-            VStack(spacing: 8) {
-                Picker("Guide Section", selection: $section) {
-                    ForEach(GuideSection.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
+            Picker("Animal Group", selection: $appState.selectedWorld) {
+                ForEach(WorldTheme.allCases, id: \.self) { world in
+                    Text(world.animalGroupName).tag(world)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-
-                Picker("Animal Group", selection: $appState.selectedWorld) {
-                    ForEach(WorldTheme.allCases, id: \.self) { world in
-                        Text(world.animalGroupName).tag(world)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
             }
+            .labelsHidden()
+            .pickerStyle(.segmented)
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if section == .fieldNotes {
-                        guideHeader(
-                            world: appState.selectedWorld,
-                            subtitle: "\(worldDiscoveredNotes) of \(worldFacts.count) stage field notes discovered · \(worldSpeciesUnlocked)/\(worldAnimals.count) species welcomed"
-                        )
+                    guideHeader(
+                        world: appState.selectedWorld,
+                        subtitle: "\(worldDiscoveredNotes)/\(worldFacts.count) Stage Notes · \(worldSpeciesUnlocked * 3)/\(worldAnimals.count * 3) Species Lore"
+                    )
+
+                    // Editorial filter chips (distinct from the top world segmented control)
+                    HStack(spacing: 8) {
+                        filterChip(
+                            title: "Stage Notes (\(worldDiscoveredNotes)/\(worldFacts.count))",
+                            selected: filter == .stageNotes,
+                            world: appState.selectedWorld
+                        ) {
+                            filter = .stageNotes
+                        }
+                        filterChip(
+                            title: "Species Lore (\(worldSpeciesUnlocked)/\(worldAnimals.count))",
+                            selected: filter == .speciesLore,
+                            world: appState.selectedWorld
+                        ) {
+                            filter = .speciesLore
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    if filter == .stageNotes {
                         ForEach(worldFacts) { fact in
                             specimenCard(for: fact, unlocked: isFactVisible(fact))
                         }
                     } else {
-                        guideHeader(
-                            world: appState.selectedWorld,
-                            subtitle: "\(worldSpeciesUnlocked) of \(worldAnimals.count) species welcomed · \(worldSpeciesUnlocked * 3)/\(worldAnimals.count * 3) species facts"
-                        )
                         ForEach(worldAnimals) { animal in
-                            speciesGuideCard(for: animal, unlocked: isAnimalVisible(animal))
+                            speciesLoreCard(for: animal, unlocked: isAnimalVisible(animal))
                         }
                     }
                 }
@@ -100,6 +101,30 @@ struct FieldGuideView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func filterChip(title: String, selected: Bool, world: WorldTheme, action: @escaping () -> Void) -> some View {
+        let fill = BubblePalette.worldButtonFill(for: world, increaseContrast: increaseContrast)
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        return Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(
+                    selected ? fill : cardSurface(unlocked: true),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().stroke(
+                        selected ? Color.clear : textAccent.opacity(0.30),
+                        lineWidth: 1
+                    )
+                )
+                .foregroundStyle(selected ? Color.white : textAccent)
+        }
+        .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func isFactVisible(_ fact: AnimalFact) -> Bool {
@@ -141,18 +166,15 @@ struct FieldGuideView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func speciesGuideCard(for animal: SanctuaryAnimal, unlocked: Bool) -> some View {
+    private func speciesLoreCard(for animal: SanctuaryAnimal, unlocked: Bool) -> some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
         let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let buttonFill = BubblePalette.worldButtonFill(for: animal.world, increaseContrast: increaseContrast)
-        let activeButtonFill = BubblePalette.highlightButtonFill(increaseContrast: increaseContrast)
-        let isActive = appState.activeCompanion.id == animal.id
         let goal = animal.unlockGoal.progress(for: appState.progress)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                AnimalPortraitView(animal: animal, mood: isActive ? .victory : .idle, size: 60, locked: !unlocked)
-                    .overlay(Circle().stroke(isActive ? Color.orange : accent.opacity(unlocked ? 0.65 : 0.25), lineWidth: 1.8))
+                AnimalPortraitView(animal: animal, mood: .idle, size: 58, locked: !unlocked)
+                    .overlay(Circle().stroke(accent.opacity(unlocked ? 0.65 : 0.25), lineWidth: 1.8))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(unlocked ? "\(animal.name) · \(animal.species)" : "Undiscovered Species")
@@ -168,26 +190,13 @@ struct FieldGuideView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if unlocked {
-                    Button {
-                        appState.hearAnimalCall(animal)
-                    } label: {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(textAccent)
-                            .frame(width: 44, height: 44)
-                            .background(accent.opacity(0.14), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hear \(animal.name)'s call")
-                }
             }
 
             if unlocked {
                 ForEach(animal.facts) { note in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(note.category.label.uppercased())
+                            Text(note.category.label)
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(textAccent)
                             Text("· \(note.title)")
@@ -208,27 +217,30 @@ struct FieldGuideView: View {
                 }
 
                 HStack {
-                    Text("Trait: \(animal.trait.title) (\(animal.trait.shortBadge))")
+                    Text("\(animal.trait.title) · \(animal.trait.shortBadge)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button {
-                        appState.selectCompanion(animal)
+                        appState.selectedWorld = animal.world
+                        appState.screen = .sanctuary
                     } label: {
-                        Text(isActive ? "Active" : "Bring Along")
+                        Label("Visit in Sanctuary", systemImage: "pawprint.fill")
                             .font(.caption.weight(.bold))
-                            .padding(.horizontal, 14)
+                            .foregroundStyle(textAccent)
+                            .padding(.horizontal, 12)
                             .frame(minHeight: 44)
-                            .background(isActive ? activeButtonFill : buttonFill, in: Capsule())
-                            .foregroundStyle(.white)
+                            .background(accent.opacity(0.14), in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isActive)
+                    .buttonStyle(SanctuaryInteractiveButtonStyle())
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Unlock Goal: \(animal.unlockGoal.description)")
+                    Text("Invitation Goal: \(animal.unlockGoal.description)")
                         .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(animal.unlockGoal.sourceHint)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                     ProgressView(value: Double(goal.current), total: Double(max(1, goal.target)))
                         .tint(textAccent)

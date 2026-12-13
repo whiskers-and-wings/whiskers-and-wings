@@ -1,16 +1,17 @@
 import Foundation
 
 /// Tall 11-column alternating hex grid (`11` bubbles on unshifted rows, `10` on shifted rows)
-/// with 23 playable rows down before the danger line (10–12 starting rows + 11–13 empty rows below)
+/// with 15 visible playable rows above the danger line (and camera scrolling for 18–24 row tall stages)
 /// and 5 floor scoring buckets along the bottom.
-public struct HexGrid: Equatable, Sendable {
+public struct HexGrid: Equatable, Sendable, Codable {
     public static let evenRowColumns = 11
     public static let oddRowColumns = 10
     public static let bubbleRadius: Double = 1.0
     public static let bubbleDiameter: Double = 2.0
     public static let rowHeight: Double = 3.0.squareRoot() * bubbleRadius
     public static let boardWidth: Double = Double(evenRowColumns) * bubbleDiameter
-    public static let dangerRow: Int = 23
+    public static let dangerRow: Int = 15
+    public static let targetBottomVisibleRow: Int = 9
     public static let dangerLineY: Double = Double(dangerRow) * rowHeight
     public static let launcherOrigin = Point2D(x: boardWidth * 0.5, y: dangerLineY + 2.7)
     public static let bucketTopY: Double = dangerLineY + 4.8
@@ -29,6 +30,29 @@ public struct HexGrid: Equatable, Sendable {
         self.parityOffset = parityOffset & 1
         self.ceilingDropOffset = max(0, ceilingDropOffset)
         self.cells = cells
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rawParity = try c.decode(Int.self, forKey: .parityOffset)
+        let rawCeiling = try c.decode(Int.self, forKey: .ceilingDropOffset)
+        let rawCells = try c.decode([HexCoord: BubbleKind].self, forKey: .cells)
+        let parity = rawParity & 1
+        guard rawCeiling >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .ceilingDropOffset, in: c, debugDescription: "Negative ceilingDropOffset")
+        }
+        var validated: [HexCoord: BubbleKind] = [:]
+        validated.reserveCapacity(rawCells.count)
+        for (coord, kind) in rawCells {
+            let maxCols = (((coord.row + parity) & 1) == 1) ? Self.oddRowColumns : Self.evenRowColumns
+            guard coord.row >= 0, coord.col >= 0, coord.col < maxCols else {
+                throw DecodingError.dataCorruptedError(forKey: .cells, in: c, debugDescription: "Invalid HexCoord \(coord)")
+            }
+            validated[coord] = kind
+        }
+        self.parityOffset = parity
+        self.ceilingDropOffset = rawCeiling
+        self.cells = validated
     }
 
     public static func bucketIndex(forX x: Double) -> Int {
@@ -100,12 +124,28 @@ public struct HexGrid: Equatable, Sendable {
         return candidates.filter { isValidCoord($0) }
     }
 
-    /// Finds the nearest valid unoccupied cell to `point`. Never returns an occupied cell.
-    public func nearestEmptyCoord(to point: Point2D, maxRow: Int = HexGrid.dangerRow + 3) -> HexCoord? {
+    /// Finds the nearest valid unoccupied cell to `point` within `[minRow, maxRow]`. Never returns an occupied cell.
+    public func nearestEmptyCoord(
+        to point: Point2D,
+        minRow: Int = 0,
+        maxRow: Int? = nil
+    ) -> HexCoord? {
+        let maxGridRow = HexGrid.dangerRow + 17
+        let effectiveMinRow = min(maxGridRow, max(0, minRow))
+        let effectiveMaxRow = min(
+            maxGridRow,
+            max(
+                effectiveMinRow,
+                maxRow ?? max(HexGrid.dangerRow + 14, effectiveMinRow + HexGrid.dangerRow + 3)
+            )
+        )
         let approxRow = Int(((point.y - Self.bubbleRadius) / Self.rowHeight).rounded()) - ceilingDropOffset
-        let minSearchRow = max(0, approxRow - 2)
-        let maxSearchRow = max(minSearchRow, min(maxRow, approxRow + 2))
+        let maxSearchRow = max(effectiveMinRow, min(effectiveMaxRow, approxRow + 2))
+        let minSearchRow = max(effectiveMinRow, min(maxSearchRow, approxRow - 2))
 
+        // Only prefer a supported cell within local collision proximity so open-corridor
+        // visible-top-edge impacts snap at the impact point instead of teleporting sideways.
+        let maxLocalSupportDistSq = (Self.bubbleDiameter * 1.25) * (Self.bubbleDiameter * 1.25)
         var bestSupported: (coord: HexCoord, distSq: Double)?
         var bestAny: (coord: HexCoord, distSq: Double)?
 
@@ -121,7 +161,7 @@ public struct HexGrid: Equatable, Sendable {
                 }
 
                 let supported = (row == 0) || neighbors(of: coord).contains(where: { cells[$0] != nil })
-                if supported && (bestSupported == nil || distSq < bestSupported!.distSq) {
+                if supported && distSq <= maxLocalSupportDistSq && (bestSupported == nil || distSq < bestSupported!.distSq) {
                     bestSupported = (coord, distSq)
                 }
             }
@@ -133,7 +173,8 @@ public struct HexGrid: Equatable, Sendable {
         // Full-grid fallback so snapping can never overwrite an occupied cell.
         var fallbackSupported: (coord: HexCoord, distSq: Double)?
         var fallbackAny: (coord: HexCoord, distSq: Double)?
-        for row in 0...max(maxRow, maxSearchRow + 4) {
+        let fallbackMaxRow = min(maxGridRow, max(effectiveMaxRow, maxSearchRow + 4))
+        for row in effectiveMinRow...fallbackMaxRow {
             let cols = columnCount(forRow: row)
             for col in 0..<cols {
                 let coord = HexCoord(row: row, col: col)
@@ -149,6 +190,26 @@ public struct HexGrid: Equatable, Sendable {
             }
         }
         return fallbackSupported?.coord ?? fallbackAny?.coord
+    }
+
+    public func visibleColors(cameraTopRow: Double) -> [BubbleColor] {
+        let minVisualRow = floor(cameraTopRow) - 1e-9
+        var present = Set<BubbleColor>()
+        for (coord, kind) in cells {
+            guard Double(coord.row + ceilingDropOffset) >= minVisualRow else { continue }
+            switch kind {
+            case let .color(color):
+                present.insert(color)
+            case let .chameleon(active, alternate):
+                present.insert(active)
+                present.insert(alternate)
+            case let .ice(color):
+                present.insert(color)
+            case .stone, .rainbow, .bomb, .lightning, .fireball:
+                break
+            }
+        }
+        return BubbleColor.allCases.filter { present.contains($0) }
     }
 
     public func remainingColors() -> [BubbleColor] {
@@ -322,13 +383,14 @@ public struct HexGrid: Equatable, Sendable {
         cells.keys.map { $0.row + ceilingDropOffset }.max()
     }
 
-    public func isInDangerZone(dangerRow: Int = HexGrid.dangerRow) -> Bool {
+    public func isInDangerZone(dangerRow: Int = HexGrid.dangerRow, cameraTopRow: Double = 0.0) -> Bool {
         guard let lowest = lowestVisualRow() else { return false }
-        return lowest >= dangerRow - 2
+        return Double(lowest) - cameraTopRow >= Double(dangerRow - 2)
     }
 
-    public func hasReachedDangerLine(dangerRow: Int = HexGrid.dangerRow) -> Bool {
-        cells.keys.contains(where: { $0.row + ceilingDropOffset >= dangerRow })
+    public func hasReachedDangerLine(dangerRow: Int = HexGrid.dangerRow, cameraTopRow: Double = 0.0) -> Bool {
+        let threshold = Double(dangerRow) + cameraTopRow
+        return cells.keys.contains(where: { Double($0.row + ceilingDropOffset) >= threshold - 1e-9 })
     }
 
     /// Inserts a new top row for Endless mode, flipping parity and shifting existing bubbles straight down.

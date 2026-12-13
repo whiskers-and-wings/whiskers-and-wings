@@ -22,6 +22,7 @@ final class AudioDSPTests: XCTestCase {
             BUBBLE_SFX_CEILING, BUBBLE_SFX_SWAP, BUBBLE_SFX_WIN, BUBBLE_SFX_LOSE,
             BUBBLE_SFX_BUCKET, BUBBLE_SFX_FIREBALL, BUBBLE_SFX_ICE_CRACK, BUBBLE_SFX_LIGHTNING,
             BUBBLE_SFX_ANIMAL_CALL,
+            BUBBLE_SFX_BEAM, BUBBLE_SFX_SUPER_BEAM, BUBBLE_SFX_BEAM_READY,
         ]
 
         for rate in rates {
@@ -42,7 +43,7 @@ final class AudioDSPTests: XCTestCase {
                     maxAbs = max(maxAbs, max(abs(left[i]), abs(right[i])))
                 }
                 XCTAssertGreaterThan(maxAbs, 0.01, "Expected audible signal for \(kind) at \(rate)")
-                XCTAssertLessThan(maxAbs, 0.95, "Exceeded headroom ceiling for \(kind) at \(rate)")
+                XCTAssertLessThan(maxAbs, 0.92, "Exceeded headroom ceiling for \(kind) at \(rate)")
 
                 // After another second of rendering, voices must decay back to exact silence.
                 let tailFrames = Int(rate * 1.0)
@@ -51,6 +52,7 @@ final class AudioDSPTests: XCTestCase {
                 bubble_audio_render(dsp, &tailL, &tailR, Int32(tailFrames))
                 XCTAssertEqual(tailL.last, 0.0)
                 XCTAssertEqual(tailR.last, 0.0)
+                XCTAssertTrue(whiskers_dsp_is_silent(dsp))
             }
         }
     }
@@ -137,5 +139,106 @@ final class AudioDSPTests: XCTestCase {
         bubble_audio_render(dsp, &tailL, &tailR, 96_000)
         XCTAssertLessThan(abs(tailL.last ?? 1), 1e-5, "Ambient pad must decay smoothly back to silence")
         XCTAssertLessThan(abs(tailR.last ?? 1), 1e-5)
+    }
+
+    func testBeamCuesHaveStereoSpreadHeadroomBlockInvarianceAndFullDecay() {
+        let rates: [Double] = [44_100, 48_000, 96_000]
+        let beamKinds: [BubbleSFXKind] = [
+            BUBBLE_SFX_BEAM,
+            BUBBLE_SFX_SUPER_BEAM,
+            BUBBLE_SFX_BEAM_READY,
+        ]
+
+        for rate in rates {
+            let activeFrames = Int(rate * 0.5)
+            let tailFrames = Int(rate * 0.5)
+            for kind in beamKinds {
+                let dspSingle = bubble_audio_create(rate, 2026)!
+                let dspChunked = bubble_audio_create(rate, 2026)!
+                defer {
+                    bubble_audio_destroy(dspSingle)
+                    bubble_audio_destroy(dspChunked)
+                }
+
+                XCTAssertTrue(bubble_audio_enqueue(dspSingle, kind, 0, 0))
+                XCTAssertTrue(bubble_audio_enqueue(dspChunked, kind, 0, 0))
+
+                var left = [Float](repeating: 0, count: activeFrames)
+                var right = [Float](repeating: 0, count: activeFrames)
+                bubble_audio_render(dspSingle, &left, &right, Int32(activeFrames))
+
+                var chunkL = [Float](repeating: 0, count: activeFrames)
+                var chunkR = [Float](repeating: 0, count: activeFrames)
+                let block = 64
+                var offset = 0
+                while offset < activeFrames {
+                    let count = min(block, activeFrames - offset)
+                    chunkL.withUnsafeMutableBufferPointer { lBuf in
+                        chunkR.withUnsafeMutableBufferPointer { rBuf in
+                            bubble_audio_render(
+                                dspChunked,
+                                lBuf.baseAddress!.advanced(by: offset),
+                                rBuf.baseAddress!.advanced(by: offset),
+                                Int32(count)
+                            )
+                        }
+                    }
+                    offset += count
+                }
+                XCTAssertEqual(left, chunkL, "Block-size invariance failed for \(kind) at \(rate)")
+                XCTAssertEqual(right, chunkR, "Block-size invariance failed for \(kind) at \(rate)")
+
+                var peakL: Float = 0
+                var peakR: Float = 0
+                var energyL: Double = 0
+                var energyR: Double = 0
+                var stereoDiffEnergy: Double = 0
+                for i in 0..<activeFrames {
+                    XCTAssertTrue(left[i].isFinite && right[i].isFinite)
+                    peakL = max(peakL, abs(left[i]))
+                    peakR = max(peakR, abs(right[i]))
+                    energyL += Double(left[i]) * Double(left[i])
+                    energyR += Double(right[i]) * Double(right[i])
+                    let diff = Double(left[i] - right[i])
+                    stereoDiffEnergy += diff * diff
+                }
+                let peak = max(peakL, peakR)
+                XCTAssertGreaterThan(peak, 0.05, "Expected crisp peak for \(kind) at \(rate)")
+                XCTAssertLessThan(peak, 0.92, "Exceeded < 0.92 headroom for \(kind) at \(rate)")
+                XCTAssertGreaterThan(energyL, 0.1, "Expected stereo L energy for \(kind) at \(rate)")
+                XCTAssertGreaterThan(energyR, 0.1, "Expected stereo R energy for \(kind) at \(rate)")
+                XCTAssertGreaterThan(stereoDiffEnergy, 0.01, "Expected stereo spread for \(kind) at \(rate)")
+
+                // Complete decay to exact 0.0 within 1.0s total window (0.5s active + 0.5s tail).
+                var tailL = [Float](repeating: 0, count: tailFrames)
+                var tailR = [Float](repeating: 0, count: tailFrames)
+                bubble_audio_render(dspSingle, &tailL, &tailR, Int32(tailFrames))
+                XCTAssertEqual(tailL.last, 0.0, "Expected full L silence decay within 1.0s for \(kind) at \(rate)")
+                XCTAssertEqual(tailR.last, 0.0, "Expected full R silence decay within 1.0s for \(kind) at \(rate)")
+                XCTAssertTrue(whiskers_dsp_is_silent(dspSingle))
+            }
+        }
+    }
+
+    func testAmbientFadeOutReachesSilenceWithinShortStopWindow() {
+        let rate = 48_000.0
+        let dsp = bubble_audio_create(rate, 4242)!
+        defer { bubble_audio_destroy(dsp) }
+
+        bubble_audio_set_ambient(dsp, true, 0)
+        var warmupL = [Float](repeating: 0, count: 24_000)
+        var warmupR = [Float](repeating: 0, count: 24_000)
+        bubble_audio_render(dsp, &warmupL, &warmupR, 24_000)
+        XCTAssertFalse(whiskers_dsp_is_silent(dsp))
+
+        // Turn ambient off and verify it fades smoothly to exact silence within 0.40s (19,200 frames)
+        bubble_audio_set_ambient(dsp, false, 0)
+        let fadeFrames = 19_200
+        var fadeL = [Float](repeating: 0, count: fadeFrames)
+        var fadeR = [Float](repeating: 0, count: fadeFrames)
+        bubble_audio_render(dsp, &fadeL, &fadeR, Int32(fadeFrames))
+        XCTAssertTrue(whiskers_dsp_is_silent(dsp), "Ambient fade-out should reach silence within 0.40s so SoundEffectsEngine doesn't clip it")
+        XCTAssertEqual(fadeL.last, 0.0)
+        XCTAssertEqual(fadeR.last, 0.0)
     }
 }

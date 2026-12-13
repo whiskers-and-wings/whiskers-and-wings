@@ -16,7 +16,7 @@ A classic 11-column hex bubble shooter painted in botanical watercolor and color
 - **Register:** Warm, curious, concrete, and slightly dry in its humor (matching the tone of the Field Guide). Write like an indie game maker who loves clean ballistics and odd wildlife trivia.
 - **Visual vocabulary:** Use tactile nouns from the game itself (sea-glass bubbles, woven bamboo lintels, timber loft rafters, blossom boughs, foraging floor baskets, hex-ripple snap, specimen cards).
 - **Trademark note:** Keep "*Wingspan*-inspired" for internal positioning and press pitches. Public website copy and App Store Connect metadata describe the look directly ("watercolor and colored-pencil wildlife art", "illustrated naturalist field guide") to stay clear of third-party trademark flags in App Review.
-- **Claims discipline:** Name exact counts and mechanics (30 stages, 3 worlds, 18 companions, 60+ facts, 11x23 hex grid, 5 floor baskets, 5-combo piercing Fireball). State offline privacy plainly without leaning on hype slogans.
+- **Claims discipline:** Name exact counts and mechanics (30 tall scrolling stages, 3 worlds, 18 companions, 84 naturalist facts, 11x15 scrolling hex viewport over 18–24 row boards, 5 floor baskets, 18-bubble piercing Column Beam with Cancel, 3-win-streak wide Super Beam). State offline privacy plainly without leaning on hype slogans.
 
 ---
 
@@ -63,7 +63,7 @@ iPhone, iPad, and Mac. Offline play with zero ads or subscriptions.
 Drag to aim and watch the single-bounce trajectory guide trace off the side walls, light up the exact landing cell, and preview the matching cluster waiting to pop. On touch screens, slide below the launcher to cancel a shot; on Mac, hold Shift with the arrow keys to nudge your angle one degree at a time. When a bubble lands, a crisp hex ripple travels through its neighbors and rewards clean wall-ricochet matches with a bank-shot bonus.
 
 #### Drop whole ceilings into the foraging baskets
-Every stage runs on a tall 11-by-23 alternating hex grid, giving you open corridor space for angled shots and big ceiling-anchor avalanches. Slice the top anchor holding an overhang and the entire cluster tumbles into five floor baskets (worth 50, 100, 250, 100, and 50 points). Chain five popping shots in a row to charge a piercing Fireball that cuts straight through Stone blockers and Frosted Ice to the ceiling.
+Every stage unfolds across a tall 18-to-24-row scrolling alternating hex board viewed through a crisp 11-by-15 window that smoothly glides upward as you clear the lower canopy, revealing new clusters and bank corridors. Slice the top anchor holding an overhang and the entire cluster bounces and splashes into five floor baskets (worth 50, 100, 250, 100, and 50 points) while sending glowing energy orbs into your Beam meter. Clear 18 bubbles to charge a piercing Column Beam (with a clean Cancel toggle), or win three stages in a row to unleash a wide Super Beam that cuts straight through Stone blockers and Frosted Ice.
 
 #### Three painted habitats, built like a sketchbook
 Each world carries its own watercolor backdrop, architectural frame, and shifting puzzle mechanics:
@@ -110,10 +110,10 @@ Every milestone also adds illustrated specimen cards to your **Field Guide**. In
 Pick a five-minute daily board or settle in for all 30 stages
 
 **30 Handcrafted Stages**
-Work through ten stages in each sanctuary world with changing goals: classic full-board clears, critter and lantern rescues, and calm shot-limit zen puzzles. Prefer to skip ahead or browse freely? A Settings switch lets you open every stage whenever you want.
+Work through ten tall scrolling stages in each sanctuary world with changing goals: classic full-board clears, Firefly Lantern rescues, and calm shot-limit zen puzzles. Prefer to skip ahead or browse freely? A Settings switch lets you open every stage whenever you want.
 
 **Daily Seeded Challenge**
-A fresh, symmetrical 11-by-23 puzzle generated locally from today's calendar date. Track your consecutive-day streak and personal best score completely offline, paired with a daily featured animal fact.
+A fresh, symmetrical 20-row scrolling puzzle generated locally from today's calendar date. Track your consecutive-day streak, win streak, and personal best score completely offline, paired with a daily featured animal fact.
 
 **Endless Arcade**
 Continuous ceiling-anchored play that adds a new top row after consecutive non-popping shots without shifting the board sideways. Chase long combos and drop streaks, replay a seed you loved, or roll a brand-new board.
@@ -129,7 +129,7 @@ Whiskers & Wings runs natively in SwiftUI on iPhone, iPad, and Mac with all game
 
 Accessibility is wired straight into Apple's system preferences:
 - **Differentiate Without Color:** Adds crisp, high-contrast naturalist emblems to every sea-glass bubble automatically (or toggle them anytime in Settings).
-- **VoiceOver:** Reads playfield summaries, supports adjustable-action aiming, exposes custom Fire, Swap, and Fireball actions, and announces key board moments.
+- **VoiceOver:** Reads playfield summaries (including equipped Beams and hidden rows above), supports adjustable-action aiming, exposes custom Fire, Swap, Equip Beam, Equip Super Beam, and Cancel Beam actions, and announces key board moments.
 - **Reduce Motion & Increase Contrast:** Calms screen shake, petals, and confetti, and thickens bubble outlines when system settings request it.
 - **Dynamic Type & Full Keyboard Access:** Scales interface text up to large accessibility sizes, keeps controls at 44x44pt minimum hit targets, supports Light and Dark modes, and plays completely from the keyboard on Mac.
 
@@ -150,10 +150,10 @@ Your unlocked companions, stage stars, high scores, and daily streaks stay in lo
 Every one of the 18 companions is earned strictly through gameplay milestones like avalanche drops, bank shots, and daily streaks. Companion perks are subtle and optional, so purists can play with perks off anytime.
 
 **Can I play if I am colorblind or use VoiceOver?**
-Yes. Every bubble color (Ruby, Sapphire, Emerald, Amber, Amethyst, and Coral) supports distinct naturalist emblems that turn on automatically with Apple's Differentiate Without Color setting or manually in Settings. VoiceOver users can inspect the board, aim with adjustable actions, and fire, swap, or trigger Fireball directly.
+Yes. Every bubble color (Ruby, Sapphire, Emerald, Amber, Amethyst, and Coral) supports distinct naturalist emblems that turn on automatically with Apple's Differentiate Without Color setting or manually in Settings. VoiceOver users can inspect the board, aim with adjustable actions, and fire, swap, or equip/cancel Beams directly.
 
 **How does it play on Mac?**
-Whiskers & Wings is a native macOS app with both mouse and full keyboard play: use Left and Right arrows to aim, Shift plus arrows for 1-degree fine aim, Up or Return to fire, Space to swap bubbles, F for Fireball, P to pause, and R to restart.
+Whiskers & Wings is a native macOS app with both mouse and full keyboard play: use Left and Right arrows to aim, Shift plus arrows for 1-degree fine aim, Up or Return to fire, Space to swap bubbles, B for Column Beam, S for Super Beam, F for smart Beam toggle, C or Esc to cancel/pause, P to pause, and R to restart.
 
 ---
 
@@ -219,8 +219,8 @@ TACTILE AIMING & BIG AVALANCHE DROPS
 • Live trajectory guide traces wall bounces, highlights your exact landing hex, and previews the matching cluster before you release.
 • Bank-shot bonuses reward crisp wall ricochets, and a hex-ripple snap makes every hit feel grounded.
 • Detach hanging overhangs to send clusters tumbling into five foraging floor baskets (50, 100, 250, 100, and 50 points).
-• Chain five popping shots to charge a piercing Fireball that burns straight through Stone blockers and Frosted Ice to the ceiling.
-• Master Frosted Ice, Lightning rows, Chameleon tiles, Rainbow wildcards, and Bomb blasts across a tall 11x23 hex grid.
+• Clear 18 bubbles to charge a piercing Column Beam (with Cancel preview), or win 3 stages in a row to start your next stage with a wide Super Beam that slices straight through Stone blockers and Frosted Ice.
+• Master Frosted Ice, Lightning rows, Chameleon tiles, Rainbow wildcards, and Bomb blasts across tall 18–24 row scrolling hex boards.
 
 MY SANCTUARY & 18 COLLECTIBLE COMPANIONS
 • Explore three painted sanctuary worlds led by Rusty the Red Panda, Mochi the Cat, and Pip the Songbird.
@@ -232,7 +232,7 @@ ILLUSTRATED FIELD GUIDE (60+ REAL ANIMAL FACTS)
 • Learn about red panda "huff-quacks," why cats recognize their own names even when ignoring you, and how Gentoo penguins propose with smooth pebbles.
 
 THREE MODES TO PLAY ANYTIME
-• 30 Handcrafted Stages: Board clears, critter and lantern rescues, and calm shot-limit zen puzzles across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.
+• 30 Handcrafted Stages: Board clears, Firefly Lantern rescues, and calm shot-limit zen puzzles across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.
 • Daily Seeded Challenge: One fresh offline puzzle per calendar day with streak tracking and a featured animal fact.
 • Endless Arcade: Continuous play with replayable seeds, combo multipliers, and personal best tracking.
 
@@ -250,7 +250,7 @@ Welcome to Whiskers & Wings.
 • Artisanal Playfields & Feel: Luminous sea-glass bubbles, themed botanical sanctuary frames (woven bamboo lintels, timber rafters, blossom boughs, and foraging floor baskets), aim landing-cell and cluster previews, hex-ripple snap feedback, and wall bank-shot bonuses.
 • My Sanctuary & 18 Companions: Earn 18 collectible animals across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy through playful skill goals, view them in My Sanctuary, and swap any companion beside your launcher with optional subtle perks.
 • Expanded Field Guide: Over 60 joyful, funny, scientifically accurate illustrated animal facts to collect and browse anytime.
-• 30 Handcrafted Stages, Daily Seeded Challenge, and Endless Arcade: Includes board clears, critter and lantern rescues, calm shot-limit zen puzzles, and offline daily streak tracking.
+• 30 Handcrafted Stages, Daily Seeded Challenge, and Endless Arcade: Includes board clears, Firefly Lantern rescues, calm shot-limit zen puzzles, tall scrolling boards, bubble-charged Column Beam, 3-win-streak Super Beam, and offline daily streak tracking.
 • Native Apple Craft: Offline, ad-free play across iPhone, iPad, and Mac with real-time synthesized sound, an ambient sanctuary pad, and full Apple Accessibility support.
 ```
 
@@ -265,7 +265,7 @@ Every caption below avoids em dashes and hype filler so it stays legible at smal
 - **Subline:** Preview wall bounces, landing hexes, and matching clusters before you shoot.
 - **Visual framing:**
   - *iPhone:* Red Panda Grove stage in Light Mode, active 1-wall-bounce trajectory guide highlighting a 5-bubble Ruby match, Rusty perched beside the launcher, woven bamboo lintel framing the top.
-  - *iPad:* Full botanical watercolor margins visible around the centered 11x23 playfield with live cluster preview glowing.
+  - *iPad:* Full botanical watercolor margins visible around the centered 11x15 scrolling playfield with live cluster preview glowing.
   - *Mac:* Clean window in Red Panda Grove showing crisp trajectory guide and compact HUD bar.
 
 ### Screenshot 2: Avalanche Drops & Foraging Baskets
@@ -275,12 +275,12 @@ Every caption below avoids em dashes and hype filler so it stays legible at smal
   - *iPhone:* Mid-action shot in Sunlit Cat Loft (timber rafters) right after a bank-shot match; detached sea-glass bubbles falling toward the 250-point center basket with a floating Bank Shot + Drop Bonus callout and Mochi celebrating.
   - *iPad / Mac:* Wider framing showing the hex-ripple burst, combo meter charging, and sunlit loft background artwork.
 
-### Screenshot 3: Special Bubbles & Piercing Fireball
-- **Headline:** Chain combos into Fireball
-- **Subline:** Crack Frosted Ice, trigger Lightning rows, and slice clean through Stone.
+### Screenshot 3: Special Bubbles & Piercing Column / Super Beam
+- **Headline:** Unleash the piercing Beam
+- **Subline:** Crack Frosted Ice, trigger Lightning rows, and blast clean through Stone.
 - **Visual framing:**
-  - *iPhone:* Songbird Canopy (blossom boughs) with a fully charged Fireball ready in the launcher, glowing Frosted Ice, Lightning, and Chameleon tiles on the board, and Pip cheering beside the cannon.
-  - *iPad / Mac:* Show the straight piercing trajectory cutting through a Stone vault toward an upper overhang.
+  - *iPhone:* Songbird Canopy (blossom boughs) with a Super Beam equipped showing its wide glowing laser preview and Cancel button, Frosted Ice, Lightning, and Chameleon tiles on the board, and Pip cheering beside the cannon.
+  - *iPad / Mac:* Show the straight glowing laser column cutting through a Stone vault toward an upper overhang.
 
 ### Screenshot 4: My Sanctuary & 18 Collectible Companions
 - **Headline:** Build your animal sanctuary
@@ -298,7 +298,7 @@ Every caption below avoids em dashes and hype filler so it stays legible at smal
 
 ### Screenshot 6: Three Ways to Play
 - **Headline:** 30 stages, Daily & Endless
-- **Subline:** Rescue critters, solve calm zen puzzles, or keep an offline Daily streak alive.
+- **Subline:** Free Firefly Lanterns, solve calm zen puzzles, or keep an offline Daily streak alive.
 - **Visual framing:**
   - *iPhone:* Home / Mode overview or Stage Select showing the three sanctuary worlds with 3-star badges alongside the Daily Seeded Challenge streak badge and Endless Arcade card.
   - *iPad / Mac:* Wide sanctuary map showcasing Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy progress side by side.

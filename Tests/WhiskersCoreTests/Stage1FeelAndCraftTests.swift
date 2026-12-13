@@ -42,13 +42,16 @@ final class Stage1FeelAndCraftTests: XCTestCase {
         XCTAssertTrue(guideNoMatch.predictedMatchCoords.isEmpty)
     }
 
-    func testFireballAimGuideHasNoSnapPrediction() {
+    func testBeamAimGuideHasNoSnapPrediction() {
         var engine = GameEngine(stageId: 1, seed: 42)
-        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
-        XCTAssertTrue(engine.activateFireball())
+        engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+        XCTAssertTrue(engine.equipBeam())
         let guide = engine.aimGuide()
+        XCTAssertFalse(guide.bounced)
         XCTAssertNil(guide.predictedSnapCoord)
         XCTAssertTrue(guide.predictedMatchCoords.isEmpty)
+        XCTAssertNotNil(guide.beamEndpoint)
+        XCTAssertFalse(guide.predictedBeamCoords.isEmpty)
     }
 
     func testBankShotBounceTrackingAndBonusAwarded() {

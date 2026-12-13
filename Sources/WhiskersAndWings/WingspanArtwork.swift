@@ -598,6 +598,7 @@ struct AnimalPortraitView: View {
                 custom
                     .resizable()
                     .scaledToFill()
+                    .scaleEffect(1.24)
                     .frame(width: size, height: size)
                     .saturation(locked ? 0.0 : 1.0)
                     .contrast(locked ? 0.45 : 1.0)
@@ -667,6 +668,7 @@ struct CompanionPortraitView: View {
                     custom
                         .resizable()
                         .scaledToFill()
+                        .scaleEffect(1.24)
                         .frame(width: size, height: size)
                         .clipShape(Circle())
                         .accessibilityHidden(true)

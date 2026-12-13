@@ -24,7 +24,7 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
     public var summary: String {
         switch self {
         case .extraCeilingShot: return "+1 extra shot before the first ceiling drop each stage"
-        case .fasterFireball: return "Fireball charges in 4 consecutive pops instead of 5"
+        case .fasterFireball: return "Beam charges in 14 cleared bubbles instead of 18"
         case .bankShotMastery: return "+25% extra score bonus on bank-shot matches"
         case .avalancheBonus: return "+15% extra floating-drop avalanche points"
         case .wideCenterBucket: return "+25% bonus points in the center 250 basket"
@@ -35,7 +35,7 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
     public var shortBadge: String {
         switch self {
         case .extraCeilingShot: return "+1 Ceiling Shot"
-        case .fasterFireball: return "4-Pop Fireball"
+        case .fasterFireball: return "14-Bubble Beam"
         case .bankShotMastery: return "+25% Bank Bonus"
         case .avalancheBonus: return "+15% Drop Bonus"
         case .wideCenterBucket: return "+25% Center Basket"
@@ -75,6 +75,23 @@ public struct AnimalFactNote: Equatable, Hashable, Codable, Sendable, Identifiab
         self.title = title
         self.category = category
         self.body = body
+    }
+}
+
+/// Playable destination where a locked Sanctuary Visitor's unlock goal can be pursued.
+public enum UnlockDestination: Equatable, Hashable, Codable, Sendable {
+    case anyPlay
+    case world(WorldTheme)
+    case daily
+    case endless
+
+    public var buttonTitle: String {
+        switch self {
+        case .anyPlay: return "Play Next Stage"
+        case let .world(world): return "Explore \(world.title)"
+        case .daily: return "Play Daily Challenge"
+        case .endless: return "Play Endless Arcade"
+        }
     }
 }
 
@@ -128,7 +145,7 @@ public enum UnlockGoal: Equatable, Hashable, Codable, Sendable {
         case let .centerBucketHits(target):
             return "Drop \(target) bubbles into the center 250 basket"
         case let .totalFireballsUsed(target):
-            return "Launch \(target) piercing Fireballs"
+            return "Launch \(target) Column Beams"
         case let .dailyStreak(target):
             return "Reach a \(target)-day Daily Challenge streak"
         }
@@ -170,6 +187,43 @@ public enum UnlockGoal: Equatable, Hashable, Codable, Sendable {
             return (min(player.stats.totalFireballsUsed, target), target)
         case let .dailyStreak(target):
             return (min(player.dailyStreak, target), target)
+        }
+    }
+
+    public var sourceHint: String {
+        switch self {
+        case .starter:
+            return "Always welcoming visitors in your Sanctuary."
+        case let .worldStars(world, _):
+            return "Earned by replaying or clearing stages in \(world.title)."
+        case .totalIceCracked:
+            return "Frosted Ice first appears in Sunlit Cat Loft (Stage 14+) and Daily Challenge."
+        case .totalPops, .totalBankShots, .maxSingleDrop, .maxBankShotsInRun, .maxComboEver, .centerBucketHits, .totalFireballsUsed:
+            return "Tracks across Puzzle, Daily Challenge, and Endless Arcade."
+        case .stagesCleared, .threeStarStages:
+            return "Earned across any of the 30 Puzzle stages."
+        case .endlessHighScore:
+            return "Earned in Endless Arcade mode."
+        case .maxLightningChain, .totalLightningRows:
+            return "Lightning bubbles appear in Sunlit Cat Loft (Stage 16+), Songbird Canopy, and Daily Challenge."
+        case .dailyStreak:
+            return "Clear the Daily Challenge on consecutive calendar days."
+        }
+    }
+
+    public var destination: UnlockDestination {
+        switch self {
+        case .starter, .totalPops, .totalBankShots, .maxSingleDrop, .maxBankShotsInRun,
+             .maxComboEver, .stagesCleared, .threeStarStages, .centerBucketHits, .totalFireballsUsed:
+            return .anyPlay
+        case let .worldStars(world, _):
+            return .world(world)
+        case .totalIceCracked, .maxLightningChain, .totalLightningRows:
+            return .world(.sunlitCatLoft)
+        case .endlessHighScore:
+            return .endless
+        case .dailyStreak:
+            return .daily
         }
     }
 
@@ -324,7 +378,7 @@ public enum SanctuaryCatalog {
             activeTime: "Dawn & Dusk",
             sizeLabel: "110 cm (+90 cm tail)",
             dietLabel: "Highland Forager",
-            unlockGoal: .totalIceCracked(target: 10),
+            unlockGoal: .stagesCleared(target: 5),
             trait: .avalancheBonus,
             quip: "Carrying my fluffy tail in my mouth while cheering your avalanches!",
             facts: [
@@ -398,7 +452,7 @@ public enum SanctuaryCatalog {
             dietLabel: "Wildflowers & Herbs",
             unlockGoal: .totalBankShots(target: 5),
             trait: .fasterFireball,
-            quip: "Eep! Gathering colorful bouquets and charging Fireballs fast!",
+            quip: "Eep! Gathering colorful bouquets and charging Beams fast!",
             facts: [
                 AnimalFactNote(
                     id: "bramble-1",
@@ -580,7 +634,7 @@ public enum SanctuaryCatalog {
             activeTime: "Dawn Patrol",
             sizeLabel: "95 cm (with tail)",
             dietLabel: "Hearty Kibble",
-            unlockGoal: .stagesCleared(target: 10),
+            unlockGoal: .totalIceCracked(target: 8),
             trait: .avalancheBonus,
             quip: "Trilling like a giant songbird for every big bubble drop!",
             facts: [
@@ -618,7 +672,7 @@ public enum SanctuaryCatalog {
             dietLabel: "Midnight Snacks",
             unlockGoal: .endlessHighScore(target: 2000),
             trait: .fasterFireball,
-            quip: "Copper eyes gleaming—Fireball charges after just 4 pops!",
+            quip: "Copper eyes gleaming—Column Beam charges in just 14 bubbles!",
             facts: [
                 AnimalFactNote(
                     id: "soot-1",
@@ -694,7 +748,7 @@ public enum SanctuaryCatalog {
             dietLabel: "Berries & Meadow Snacks",
             unlockGoal: .starter,
             trait: .fasterFireball,
-            quip: "Singing a two-note harmony to charge your Fireball in 4 pops!",
+            quip: "Singing a two-note harmony to charge your Beam in 14 bubbles!",
             facts: [
                 AnimalFactNote(
                     id: "pip-1",

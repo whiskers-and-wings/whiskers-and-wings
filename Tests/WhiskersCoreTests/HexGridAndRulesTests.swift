@@ -6,8 +6,8 @@ final class HexGridAndRulesTests: XCTestCase {
         var grid = HexGrid(parityOffset: 0)
         XCTAssertEqual(HexGrid.evenRowColumns, 11)
         XCTAssertEqual(HexGrid.oddRowColumns, 10)
-        XCTAssertEqual(HexGrid.dangerRow, 23)
-        XCTAssertEqual(GameEngine.endlessInitialRows, 11)
+        XCTAssertEqual(HexGrid.dangerRow, 15)
+        XCTAssertEqual(GameEngine.endlessInitialRows, 8)
         XCTAssertEqual(HexGrid.boardWidth, 22.0, accuracy: 1e-9)
         XCTAssertEqual(grid.columnCount(forRow: 0), 11)
         XCTAssertEqual(grid.columnCount(forRow: 1), 10)
@@ -248,35 +248,42 @@ final class HexGridAndRulesTests: XCTestCase {
     func testAimGuideMatchesPhysicsExactlyAcrossFrameRatesOnAll30Stages() {
         let frameRates: [Double] = [30.0, 60.0, 120.0]
 
-        // Explicitly verify the historically failing Stage 1 @ 118.41° case plus full sweep across all 30 stages.
+        // Explicitly verify Stage 1 @ 118.41° case plus full sweep across all 30 tall stages with scrolled cameraTopRow.
         let stage1 = StageCatalog.stage(id: 1)!
         let stage1Grid = HexGrid(parityOffset: stage1.initialParity, cells: stage1.layout)
+        let stage1CameraTop = Double(max(0, (stage1Grid.lowestVisualRow() ?? 0) - HexGrid.targetBottomVisibleRow))
+        let stage1Origin = Point2D(
+            x: HexGrid.launcherOrigin.x,
+            y: HexGrid.launcherOrigin.y + stage1CameraTop * HexGrid.rowHeight
+        )
+        let stage1MinSnapRow = max(0, Int(floor(stage1CameraTop)) - stage1Grid.ceilingDropOffset)
         let exactAngle = 118.41 * .pi / 180.0
         let exactGuide = Ballistics.computeAimGuide(
             grid: stage1Grid,
-            origin: HexGrid.launcherOrigin,
+            origin: stage1Origin,
             angleRadians: exactAngle,
             maxBounces: 1,
             piercing: false,
-            bubbleKind: .color(.red)
+            bubbleKind: .color(.red),
+            cameraTopRow: stage1CameraTop
         )
         XCTAssertNotNil(exactGuide.predictedSnapCoord)
         for hz in frameRates {
             var proj = ActiveProjectile(
-                position: HexGrid.launcherOrigin,
+                position: stage1Origin,
                 velocity: Ballistics.velocity(forAngleRadians: exactAngle),
                 kind: .color(.red)
             )
             var collided = false
             for _ in 0..<Int(hz * 6) {
-                if Ballistics.stepProjectile(&proj, grid: stage1Grid, dt: 1.0 / hz) {
+                if Ballistics.stepProjectile(&proj, grid: stage1Grid, dt: 1.0 / hz, cameraTopRow: stage1CameraTop) {
                     collided = true
                     break
                 }
             }
             XCTAssertTrue(collided, "Stage 1 @ 118.41° failed to collide at \(hz) Hz")
             XCTAssertEqual(
-                stage1Grid.nearestEmptyCoord(to: proj.position),
+                stage1Grid.nearestEmptyCoord(to: proj.position, minRow: stage1MinSnapRow),
                 exactGuide.predictedSnapCoord,
                 "Stage 1 @ 118.41° mismatch at \(hz) Hz"
             )
@@ -286,35 +293,45 @@ final class HexGridAndRulesTests: XCTestCase {
         var checkedPredictions = 0
         for stage in StageCatalog.stages {
             let grid = HexGrid(parityOffset: stage.initialParity, cells: stage.layout)
+            let lowest = grid.lowestVisualRow() ?? 0
+            let cameraTopRow = lowest >= HexGrid.dangerRow
+                ? Double(max(0, lowest - HexGrid.targetBottomVisibleRow))
+                : 0.0
+            let origin = Point2D(
+                x: HexGrid.launcherOrigin.x,
+                y: HexGrid.launcherOrigin.y + cameraTopRow * HexGrid.rowHeight
+            )
+            let minSnapRow = max(0, Int(floor(cameraTopRow)) - grid.ceilingDropOffset)
             let kind: BubbleKind = .color(stage.palette.first ?? .red)
             for deg in stride(from: 10.0, through: 170.0, by: 2.0) {
                 let rad = deg * .pi / 180.0
                 let guide = Ballistics.computeAimGuide(
                     grid: grid,
-                    origin: HexGrid.launcherOrigin,
+                    origin: origin,
                     angleRadians: rad,
                     maxBounces: 1,
                     piercing: false,
-                    bubbleKind: kind
+                    bubbleKind: kind,
+                    cameraTopRow: cameraTopRow
                 )
                 guard let predicted = guide.predictedSnapCoord else { continue }
                 checkedPredictions += 1
 
                 for hz in frameRates {
                     var proj = ActiveProjectile(
-                        position: HexGrid.launcherOrigin,
+                        position: origin,
                         velocity: Ballistics.velocity(forAngleRadians: rad),
                         kind: kind
                     )
                     var collided = false
                     for _ in 0..<Int(hz * 6) {
-                        if Ballistics.stepProjectile(&proj, grid: grid, dt: 1.0 / hz) {
+                        if Ballistics.stepProjectile(&proj, grid: grid, dt: 1.0 / hz, cameraTopRow: cameraTopRow) {
                             collided = true
                             break
                         }
                     }
                     XCTAssertTrue(collided, "Stage \(stage.id) @ \(deg)° did not collide at \(hz) Hz")
-                    let actualSnap = grid.nearestEmptyCoord(to: proj.position)
+                    let actualSnap = grid.nearestEmptyCoord(to: proj.position, minRow: minSnapRow)
                     XCTAssertEqual(
                         actualSnap,
                         predicted,
@@ -392,8 +409,8 @@ final class HexGridAndRulesTests: XCTestCase {
     func testSettleFallbackNeverOverwritesOccupiedRowZeroWhenGridIsCompletelyFull() {
         var layout: [HexCoord: BubbleKind] = [:]
         let tempGrid = HexGrid(parityOffset: 0)
-        // Fill through dangerRow + 8 so even the full-grid fallback (maxSearchRow + 4) has zero empty cells.
-        for row in 0...(HexGrid.dangerRow + 8) {
+        // Fill through dangerRow + 18 so even the full-grid fallback has zero empty cells.
+        for row in 0...(HexGrid.dangerRow + 18) {
             for col in 0..<tempGrid.columnCount(forRow: row) {
                 layout[HexCoord(row: row, col: col)] = .stone
             }

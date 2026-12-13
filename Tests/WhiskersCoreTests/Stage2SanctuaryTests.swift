@@ -74,18 +74,20 @@ final class Stage2SanctuaryTests: XCTestCase {
     func testCompanionTraitsModifyEngineDeterministicallyAndDisableCleanly() {
         // 1. Classic mode (nil trait) has standard thresholds
         let classic = GameEngine(stageId: 1, seed: 77, companionTrait: nil)
-        XCTAssertEqual(classic.fireballChargeThreshold, GameEngine.comboChargeThreshold)
+        XCTAssertEqual(classic.beamChargeThreshold, GameEngine.beamChargeThreshold)
         XCTAssertEqual(classic.shotsUntilCeilingDrop, StageCatalog.stage(id: 1)!.shotsPerCeilingDrop)
 
         // 2. extraCeilingShot gives +1 extra shot on the initial ceiling countdown
         let rustyEngine = GameEngine(stageId: 1, seed: 77, companionTrait: .extraCeilingShot)
         XCTAssertEqual(rustyEngine.shotsUntilCeilingDrop, StageCatalog.stage(id: 1)!.shotsPerCeilingDrop + 1)
 
-        // 3. fasterFireball lowers fireball charge threshold from 5 to 4
+        // 3. fasterFireball lowers beam charge threshold from 18 to 14
         var pipEngine = GameEngine(stageId: 1, seed: 77, companionTrait: .fasterFireball)
-        XCTAssertEqual(pipEngine.fireballChargeThreshold, 4)
-        pipEngine.debugSetComboCharge(4)
-        XCTAssertTrue(pipEngine.fireballReady)
+        XCTAssertEqual(pipEngine.beamChargeThreshold, 14)
+        pipEngine.debugSetComboCharge(13)
+        XCTAssertFalse(pipEngine.beamReady)
+        pipEngine.debugSetComboCharge(14)
+        XCTAssertTrue(pipEngine.beamReady)
 
         // 4. upcomingBubble is deterministically populated and advances into nextBubble
         var peekEngine = GameEngine(stageId: 1, seed: 77, companionTrait: .doublePeek)

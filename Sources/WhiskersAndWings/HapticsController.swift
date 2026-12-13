@@ -52,6 +52,17 @@ public final class HapticsController {
         case .bomb, .fireball:
             heavyImpact.impactOccurred()
             heavyImpact.prepare()
+        case .beam:
+            heavyImpact.impactOccurred(intensity: 0.9)
+            heavyImpact.prepare()
+        case .superBeam:
+            heavyImpact.impactOccurred(intensity: 1.0)
+            rigidImpact.impactOccurred(intensity: 0.85)
+            heavyImpact.prepare()
+            rigidImpact.prepare()
+        case .beamReady:
+            notificationGenerator.notificationOccurred(.success)
+            notificationGenerator.prepare()
         case .lightning, .ceilingDrop:
             mediumImpact.impactOccurred()
             mediumImpact.prepare()

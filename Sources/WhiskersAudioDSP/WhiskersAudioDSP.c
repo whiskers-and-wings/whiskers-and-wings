@@ -302,6 +302,42 @@ static void trigger_event(BubbleAudioSynth *dsp, SFXEvent ev) {
             }
             break;
         }
+
+        case BUBBLE_SFX_BEAM:
+            /* Focused stereo laser sweep + crisp harmonic shimmer (<= 0.34s). */
+            spawn_voice(dsp, ev.kind, 0.000f, 0.28f, 1480.0f, 220.0f, 0.28f, 0.16f, -0.14f);
+            spawn_voice(dsp, ev.kind, 0.012f, 0.26f, 980.0f, 2160.0f, 0.18f, 0.08f, 0.16f);
+            spawn_voice(dsp, ev.kind, 0.000f, 0.20f, 320.0f, 110.0f, 0.22f, 0.04f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_SUPER_BEAM:
+            /* Wide-stereo multi-octave radiant blast (<= 0.42s). */
+            spawn_voice(dsp, ev.kind, 0.000f, 0.38f, 196.0f, 65.4f, 0.30f, 0.28f, -0.22f);
+            spawn_voice(dsp, ev.kind, 0.015f, 0.36f, 784.0f, 293.66f, 0.22f, 0.16f, 0.35f);
+            spawn_voice(dsp, ev.kind, 0.025f, 0.35f, 1567.98f, 2637.02f, 0.16f, 0.10f, -0.35f);
+            spawn_voice(dsp, ev.kind, 0.040f, 0.34f, 1174.66f, 1975.53f, 0.14f, 0.05f, 0.22f);
+            break;
+
+        case BUBBLE_SFX_BEAM_READY: {
+            /* Celebratory 3-note ascending chime (<= 0.35s total including stagger). */
+            static const float chime_notes[3] = { 659.25f, 783.99f, 1046.50f };
+            static const float chime_pans[3] = { -0.20f, 0.0f, 0.20f };
+            for (int i = 0; i < 3; ++i) {
+                float f = chime_notes[i];
+                spawn_voice(
+                    dsp,
+                    ev.kind,
+                    0.075f * (float)i,
+                    0.17f + 0.01f * (float)i,
+                    f,
+                    f * 1.008f,
+                    0.20f + 0.015f * (float)i,
+                    0.0f,
+                    chime_pans[i]
+                );
+            }
+            break;
+        }
     }
 }
 
@@ -459,7 +495,8 @@ void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32
     const float dt = dsp->inv_sample_rate;
     const float lp_alpha = 1.0f - expf(-BUBBLE_TWO_PI * 1400.0f * dt);
     const float amb_target = amb_on ? 0.036f : 0.0f;
-    const float amb_smooth = 1.0f - expf(-dt / 0.12f);
+    const float amb_tau = amb_on ? 0.12f : 0.032f;
+    const float amb_smooth = 1.0f - expf(-dt / amb_tau);
     const float declick_decay = expf(-dt / 0.004f);
 
     for (int32_t frame = 0; frame < frame_count; ++frame) {
@@ -468,6 +505,9 @@ void bubble_audio_render(BubbleAudioSynth *dsp, float *left, float *right, int32
 
         /* Optional whisper-soft ambient pad. */
         dsp->ambient_gain = flush_denormal(dsp->ambient_gain + amb_smooth * (amb_target - dsp->ambient_gain));
+        if (!amb_on && dsp->ambient_gain <= 1e-6f) {
+            dsp->ambient_gain = 0.0f;
+        }
         if (dsp->ambient_gain > 1e-6f) {
             dsp->ambient_lfo += BUBBLE_TWO_PI * 0.09f * dt;
             if (dsp->ambient_lfo >= BUBBLE_TWO_PI) dsp->ambient_lfo -= BUBBLE_TWO_PI;

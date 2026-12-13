@@ -20,6 +20,11 @@ public enum BubbleColor: Int, CaseIterable, Codable, Hashable, Sendable {
     }
 }
 
+public enum BoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
+    case beam
+    case superBeam
+}
+
 public enum BubbleKind: Equatable, Hashable, Codable, Sendable {
     case color(BubbleColor)
     case stone
@@ -220,6 +225,8 @@ public enum StageObjective: Equatable, Hashable, Codable, Sendable {
 }
 
 public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
+    case basics
+    case stone
     case rescueLanterns
     case shotLimit
     case ice
@@ -229,17 +236,23 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
 
     public var title: String {
         switch self {
+        case .basics: return "Aim, Bounce & Swap"
+        case .stone: return "Iron Stone Blockers"
         case .rescueLanterns: return "Firefly Lantern Rescue"
         case .shotLimit: return "Calm Zen Shot Budget"
         case .ice: return "Frosted Ice Bubbles"
         case .lightning: return "Lightning Row Zap"
         case .chameleon: return "Chameleon Color Shifters"
-        case .fireball: return "Piercing Fireball Ready"
+        case .fireball: return "Column Beam Ready"
         }
     }
 
     public var body: String {
         switch self {
+        case .basics:
+            return "Drag to preview bank shots, pull below the launcher to cancel, and tap Swap to switch bubbles."
+        case .stone:
+            return "Stone tiles never color-match. Pop the bubbles holding them up to drop them—or blast through with Bombs, Lightning, or Column Beam!"
         case .rescueLanterns:
             return "Pop or drop every glowing golden lantern bubble to clear this stage immediately!"
         case .shotLimit:
@@ -251,8 +264,202 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
         case .chameleon:
             return "Chameleon bubbles swap to their rim pip color after every shot. Plan one move ahead!"
         case .fireball:
-            return "Tap Fireball (or press F) to pierce straight through Stone and Ice to the ceiling!"
+            return "Tap Beam (or press F) to equip a piercing laser column, aim straight through the stack, or tap Cancel anytime."
         }
+    }
+}
+
+/// Deterministic mid-run snapshot persisted across app suspension so interrupted runs resume cleanly.
+public struct SavedRunSnapshot: Equatable, Codable, Sendable {
+    public static let storageKey = "whiskers.activeRun.v1"
+
+    public let mode: GameMode
+    public let endlessWorld: WorldTheme
+    public let companionTrait: CompanionTrait?
+    public let grid: HexGrid
+    public let rng: DeterministicRNG
+    public let currentBubble: BubbleKind
+    public let nextBubble: BubbleKind
+    public let upcomingBubble: BubbleKind?
+    public let aimAngleRadians: Double
+    public let score: Int
+    public let comboCount: Int
+    public let comboCharge: Int
+    public let shotsFired: Int
+    public let shotsUntilCeilingDrop: Int
+    public let missesUntilRowPush: Int
+    public let poppedCount: Int
+    public let droppedCount: Int
+    public let bankShotCount: Int
+    public let endlessRowsPushed: Int
+    public let remainingLanternCoords: [HexCoord]
+    public let superBeamAvailable: Bool
+    public let equippedBooster: BoosterKind?
+    public let cameraTopRow: Double
+
+    public init(
+        mode: GameMode,
+        endlessWorld: WorldTheme,
+        companionTrait: CompanionTrait?,
+        grid: HexGrid,
+        rng: DeterministicRNG,
+        currentBubble: BubbleKind,
+        nextBubble: BubbleKind,
+        upcomingBubble: BubbleKind?,
+        aimAngleRadians: Double,
+        score: Int,
+        comboCount: Int,
+        comboCharge: Int,
+        shotsFired: Int,
+        shotsUntilCeilingDrop: Int,
+        missesUntilRowPush: Int,
+        poppedCount: Int,
+        droppedCount: Int,
+        bankShotCount: Int,
+        endlessRowsPushed: Int,
+        remainingLanternCoords: [HexCoord],
+        superBeamAvailable: Bool = false,
+        equippedBooster: BoosterKind? = nil,
+        cameraTopRow: Double = 0.0
+    ) {
+        self.mode = mode
+        self.endlessWorld = endlessWorld
+        self.companionTrait = companionTrait
+        self.grid = grid
+        self.rng = rng
+        self.currentBubble = currentBubble
+        self.nextBubble = nextBubble
+        self.upcomingBubble = upcomingBubble
+        self.aimAngleRadians = aimAngleRadians
+        self.score = max(0, score)
+        self.comboCount = max(0, comboCount)
+        self.comboCharge = max(0, comboCharge)
+        self.shotsFired = max(0, shotsFired)
+        self.shotsUntilCeilingDrop = max(0, shotsUntilCeilingDrop)
+        self.missesUntilRowPush = max(0, missesUntilRowPush)
+        self.poppedCount = max(0, poppedCount)
+        self.droppedCount = max(0, droppedCount)
+        self.bankShotCount = max(0, bankShotCount)
+        self.endlessRowsPushed = max(0, endlessRowsPushed)
+        self.remainingLanternCoords = remainingLanternCoords
+        self.superBeamAvailable = superBeamAvailable
+        self.equippedBooster = equippedBooster
+        self.cameraTopRow = (cameraTopRow.isFinite && cameraTopRow >= 0.0) ? cameraTopRow : 0.0
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.mode = try c.decode(GameMode.self, forKey: .mode)
+        self.endlessWorld = try c.decode(WorldTheme.self, forKey: .endlessWorld)
+        self.companionTrait = try c.decodeIfPresent(CompanionTrait.self, forKey: .companionTrait)
+        self.grid = try c.decode(HexGrid.self, forKey: .grid)
+        self.rng = try c.decode(DeterministicRNG.self, forKey: .rng)
+        self.currentBubble = try c.decode(BubbleKind.self, forKey: .currentBubble)
+        self.nextBubble = try c.decode(BubbleKind.self, forKey: .nextBubble)
+        self.upcomingBubble = try c.decodeIfPresent(BubbleKind.self, forKey: .upcomingBubble)
+        self.aimAngleRadians = try c.decode(Double.self, forKey: .aimAngleRadians)
+        self.score = try c.decode(Int.self, forKey: .score)
+        self.comboCount = try c.decode(Int.self, forKey: .comboCount)
+        self.comboCharge = try c.decode(Int.self, forKey: .comboCharge)
+        self.shotsFired = try c.decode(Int.self, forKey: .shotsFired)
+        self.shotsUntilCeilingDrop = try c.decode(Int.self, forKey: .shotsUntilCeilingDrop)
+        self.missesUntilRowPush = try c.decode(Int.self, forKey: .missesUntilRowPush)
+        self.poppedCount = try c.decode(Int.self, forKey: .poppedCount)
+        self.droppedCount = try c.decode(Int.self, forKey: .droppedCount)
+        self.bankShotCount = try c.decode(Int.self, forKey: .bankShotCount)
+        self.endlessRowsPushed = try c.decode(Int.self, forKey: .endlessRowsPushed)
+        self.remainingLanternCoords = try c.decode([HexCoord].self, forKey: .remainingLanternCoords)
+        self.superBeamAvailable = (try? c.decodeIfPresent(Bool.self, forKey: .superBeamAvailable)) ?? false
+        self.equippedBooster = try? c.decodeIfPresent(BoosterKind.self, forKey: .equippedBooster)
+        self.cameraTopRow = (try? c.decodeIfPresent(Double.self, forKey: .cameraTopRow)) ?? 0.0
+    }
+
+    public var resumeLabel: String {
+        switch mode {
+        case let .puzzle(stageId):
+            return "Resume Stage \(stageId)"
+        case .daily:
+            return "Resume Daily Challenge"
+        case .endless:
+            return "Resume Endless Arcade"
+        }
+    }
+
+    public var resumeSubtitle: String {
+        switch mode {
+        case let .puzzle(stageId):
+            let stage = StageCatalog.stage(id: stageId)
+            let name = stage.map { "\($0.world.title) · \($0.name)" } ?? "Puzzle"
+            return "\(name) · Score \(score)"
+        case let .daily(dateKey, _):
+            return "Daily \(dateKey) · Score \(score)"
+        case .endless:
+            return "\(endlessWorld.title) · Score \(score)"
+        }
+    }
+
+    public func encode() -> Data {
+        (try? JSONEncoder().encode(self)) ?? Data()
+    }
+
+    public static func decode(from data: Data?, todayDateKey: String? = nil) -> SavedRunSnapshot? {
+        guard let data, let decoded = try? JSONDecoder().decode(SavedRunSnapshot.self, from: data) else {
+            return nil
+        }
+        let chargeThreshold = (decoded.companionTrait == .fasterFireball)
+            ? GameEngine.fasterBeamChargeThreshold
+            : GameEngine.beamChargeThreshold
+        let maxCameraTop = Double(max(0, decoded.grid.lowestVisualRow() ?? 0))
+        guard decoded.shotsFired >= 1,
+              decoded.score >= 0,
+              decoded.comboCount >= 0,
+              decoded.comboCharge >= 0,
+              decoded.comboCharge <= chargeThreshold,
+              decoded.shotsUntilCeilingDrop >= 0,
+              decoded.missesUntilRowPush >= 0,
+              decoded.poppedCount >= 0,
+              decoded.droppedCount >= 0,
+              decoded.bankShotCount >= 0,
+              decoded.endlessRowsPushed >= 0,
+              decoded.aimAngleRadians.isFinite,
+              decoded.cameraTopRow.isFinite,
+              decoded.cameraTopRow >= 0,
+              decoded.cameraTopRow <= maxCameraTop,
+              decoded.cameraTopRow == floor(decoded.cameraTopRow),
+              !decoded.grid.cells.isEmpty,
+              !decoded.grid.hasReachedDangerLine(cameraTopRow: decoded.cameraTopRow)
+        else {
+            return nil
+        }
+        switch decoded.equippedBooster {
+        case .beam:
+            guard decoded.comboCharge >= chargeThreshold else { return nil }
+        case .superBeam:
+            guard decoded.superBeamAvailable else { return nil }
+        case nil:
+            break
+        }
+        switch decoded.mode {
+        case let .puzzle(stageId):
+            guard let stage = StageCatalog.stage(id: stageId) else { return nil }
+            switch stage.objective {
+            case let .shotLimit(maxShots):
+                guard decoded.shotsFired < maxShots else { return nil }
+            case .rescueLanterns:
+                guard !decoded.remainingLanternCoords.isEmpty,
+                      decoded.remainingLanternCoords.allSatisfy({ decoded.grid.cells[$0] != nil })
+                else { return nil }
+            case .clearAll:
+                break
+            }
+        case let .daily(dateKey, _):
+            if let todayDateKey, dateKey != todayDateKey {
+                return nil
+            }
+        case .endless:
+            break
+        }
+        return decoded
     }
 }
 
@@ -304,17 +511,23 @@ public struct AimGuide: Equatable, Sendable {
     public let bounced: Bool
     public let predictedSnapCoord: HexCoord?
     public let predictedMatchCoords: Set<HexCoord>
+    public let predictedBeamCoords: Set<HexCoord>
+    public let beamEndpoint: Point2D?
 
     public init(
         points: [Point2D],
         bounced: Bool,
         predictedSnapCoord: HexCoord? = nil,
-        predictedMatchCoords: Set<HexCoord> = []
+        predictedMatchCoords: Set<HexCoord> = [],
+        predictedBeamCoords: Set<HexCoord> = [],
+        beamEndpoint: Point2D? = nil
     ) {
         self.points = points
         self.bounced = bounced
         self.predictedSnapCoord = predictedSnapCoord
         self.predictedMatchCoords = predictedMatchCoords
+        self.predictedBeamCoords = predictedBeamCoords
+        self.beamEndpoint = beamEndpoint
     }
 }
 
@@ -357,6 +570,9 @@ public struct ShotResolution: Equatable, Sendable {
     public let snappedPosition: Point2D
     public let bombDetonated: Bool
     public let fireballPierced: Bool
+    public let beamKindFired: BoosterKind?
+    public let beamOrigin: Point2D?
+    public let beamEndpoint: Point2D?
     public let popped: [BubblePlacement]
     public let dropped: [BubblePlacement]
     public let crackedIce: [BubblePlacement]
@@ -380,6 +596,9 @@ public struct ShotResolution: Equatable, Sendable {
         snappedPosition: Point2D,
         bombDetonated: Bool,
         fireballPierced: Bool = false,
+        beamKindFired: BoosterKind? = nil,
+        beamOrigin: Point2D? = nil,
+        beamEndpoint: Point2D? = nil,
         popped: [BubblePlacement],
         dropped: [BubblePlacement],
         crackedIce: [BubblePlacement] = [],
@@ -402,6 +621,9 @@ public struct ShotResolution: Equatable, Sendable {
         self.snappedPosition = snappedPosition
         self.bombDetonated = bombDetonated
         self.fireballPierced = fireballPierced
+        self.beamKindFired = beamKindFired
+        self.beamOrigin = beamOrigin
+        self.beamEndpoint = beamEndpoint
         self.popped = popped
         self.dropped = dropped
         self.crackedIce = crackedIce
@@ -575,6 +797,8 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     public var unlockedAnimalIds: Set<String>
     public var selectedCompanionId: String?
     public var seenMechanicTips: Set<MechanicTip>
+    public var stageWinStreak: Int
+    public var bestWinStreak: Int
 
     public init(
         highestUnlockedStage: Int = 1,
@@ -588,7 +812,9 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         stats: PlayerStats = PlayerStats(),
         unlockedAnimalIds: Set<String> = SanctuaryCatalog.starterIds,
         selectedCompanionId: String? = nil,
-        seenMechanicTips: Set<MechanicTip> = []
+        seenMechanicTips: Set<MechanicTip> = [],
+        stageWinStreak: Int = 0,
+        bestWinStreak: Int = 0
     ) {
         self.highestUnlockedStage = max(1, min(30, highestUnlockedStage))
         self.stageRecords = stageRecords
@@ -602,6 +828,9 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         self.unlockedAnimalIds = unlockedAnimalIds.union(SanctuaryCatalog.starterIds)
         self.selectedCompanionId = selectedCompanionId
         self.seenMechanicTips = seenMechanicTips
+        let clampedStreak = max(0, stageWinStreak)
+        self.stageWinStreak = clampedStreak
+        self.bestWinStreak = max(clampedStreak, max(0, bestWinStreak))
     }
 
     private struct DynamicCodingKey: CodingKey {
@@ -650,13 +879,15 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
             var decodedRecords: [Int: StageRecord] = [:]
             for key in recordsContainer.allKeys {
                 if let stageId = Int(key.stringValue),
+                   stageId >= 1 && stageId <= 30,
                    let record = try? recordsContainer.decode(StageRecord.self, forKey: key) {
                     decodedRecords[stageId] = record
                 }
             }
             self.stageRecords = decodedRecords
         } else {
-            self.stageRecords = (try? c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords)) ?? [:]
+            let rawRecords = (try? c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords)) ?? [:]
+            self.stageRecords = rawRecords.filter { $0.key >= 1 && $0.key <= 30 }
         }
 
         self.endlessHighScore = max(0, (try? c.decodeIfPresent(Int.self, forKey: .endlessHighScore)) ?? 0)
@@ -690,6 +921,10 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
 
         let rawTipNames = Self.decodeLenientArray(String.self, from: c, forKey: .seenMechanicTips)
         self.seenMechanicTips = Set(rawTipNames.compactMap(MechanicTip.init(rawValue:)))
+
+        let rawWinStreak = max(0, (try? c.decodeIfPresent(Int.self, forKey: .stageWinStreak)) ?? 0)
+        self.stageWinStreak = rawWinStreak
+        self.bestWinStreak = max(rawWinStreak, max(0, (try? c.decodeIfPresent(Int.self, forKey: .bestWinStreak)) ?? 0))
     }
 
     public mutating func markTipSeen(_ tip: MechanicTip) {
@@ -750,7 +985,7 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         stats.totalLightningRowsCleared += resolution.lightningRows.count
         stats.maxLightningChain = max(stats.maxLightningChain, resolution.lightningRows.count)
         stats.centerBucketHits += resolution.bucketHits.filter { $0 == 2 }.count
-        if resolution.fireballPierced {
+        if resolution.fireballPierced || resolution.beamKindFired != nil {
             stats.totalFireballsUsed += 1
         }
         stats.maxComboEver = max(stats.maxComboEver, resolution.comboCount)
@@ -772,6 +1007,8 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         if stageId >= highestUnlockedStage && stageId < 30 {
             highestUnlockedStage = stageId + 1
         }
+        stageWinStreak += 1
+        bestWinStreak = max(bestWinStreak, stageWinStreak)
     }
 
     public mutating func recordEndlessScore(_ score: Int, seed: UInt64) {
@@ -781,10 +1018,19 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         }
     }
 
+    public mutating func recordLevelLoss() {
+        stageWinStreak = 0
+    }
+
     public mutating func recordDailyWin(dateKey: String, score: Int) {
         let clamped = max(0, score)
+        let isFirstCompletionForDate = (dailyBestScores[dateKey] == nil)
         dailyBestScores[dateKey] = max(dailyBestScores[dateKey] ?? 0, clamped)
         unlockedDailyFactIds.insert(AnimalFactCatalog.dailyFact(forDateKey: dateKey).stageId)
+        if isFirstCompletionForDate {
+            stageWinStreak += 1
+            bestWinStreak = max(bestWinStreak, stageWinStreak)
+        }
         if let last = lastCompletedDailyKey {
             if last == dateKey {
                 // Same-day replay keeps existing streak intact without double-counting.

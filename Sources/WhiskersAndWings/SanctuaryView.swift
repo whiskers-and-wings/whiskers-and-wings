@@ -9,14 +9,15 @@ struct SanctuaryView: View {
     @ObservedObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inspectedAnimal: SanctuaryAnimal?
 
     private let perchCoords: [(x: CGFloat, y: CGFloat)] = [
-        (0.22, 0.30),
-        (0.54, 0.24),
-        (0.80, 0.36),
-        (0.26, 0.68),
-        (0.56, 0.64),
+        (0.20, 0.30),
+        (0.52, 0.25),
+        (0.81, 0.34),
+        (0.24, 0.69),
+        (0.55, 0.66),
         (0.82, 0.72),
     ]
 
@@ -37,7 +38,8 @@ struct SanctuaryView: View {
                         .font(.headline)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .keyboardShortcut(inspectedAnimal == nil ? .cancelAction : nil)
                 Spacer()
                 Text("My Sanctuary")
                     .font(.headline)
@@ -70,7 +72,7 @@ struct SanctuaryView: View {
                         .font(.system(.title3, design: .serif, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
 
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 12)], spacing: 12) {
                         ForEach(worldAnimals) { animal in
                             animalCard(
                                 animal: animal,
@@ -90,10 +92,16 @@ struct SanctuaryView: View {
                 animal: animal,
                 unlocked: isUnlocked(animal),
                 isActive: appState.activeCompanion.id == animal.id,
+                isPinned: appState.isCompanionPinned,
                 progress: appState.progress,
                 perksEnabled: appState.preferences.companionPerksEnabled,
                 onHearCall: { appState.hearAnimalCall(animal) },
-                onSelectCompanion: { appState.selectCompanion(animal) }
+                onSelectCompanion: { appState.selectCompanion(animal) },
+                onFollowWorldAuto: { appState.clearSelectedCompanion() },
+                onGoPlayGoal: { destination in
+                    inspectedAnimal = nil
+                    appState.navigateToUnlockDestination(destination)
+                }
             )
         }
     }
@@ -109,35 +117,58 @@ struct SanctuaryView: View {
     private func activeCompanionBanner(companion: SanctuaryAnimal) -> some View {
         let accent = BubblePalette.worldAccent(for: companion.world)
         let textAccent = BubblePalette.worldTextAccent(for: companion.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        return HStack(spacing: 12) {
-            AnimalPortraitView(animal: companion, mood: .idle, size: 54)
-                .overlay(Circle().stroke(accent, lineWidth: 2))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("ACTIVE COMPANION")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(textAccent)
-                Text("\(companion.name) · \(companion.species)")
-                    .font(.system(.headline, design: .serif, weight: .bold))
-                Text(
-                    appState.preferences.companionPerksEnabled
-                        ? "\(companion.trait.title): \(companion.trait.shortBadge)"
-                        : "Classic Rules active (perks off in Settings)"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                AnimalPortraitView(animal: companion, mood: .idle, size: 54)
+                    .overlay(Circle().stroke(accent, lineWidth: 2))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appState.isCompanionPinned ? "Pinned Companion" : "World Founding Companion")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(textAccent)
+                    Text("\(companion.name) · \(companion.species)")
+                        .font(.system(.headline, design: .serif, weight: .bold))
+                    Text(
+                        appState.preferences.companionPerksEnabled
+                            ? "\(companion.trait.title): \(companion.trait.shortBadge)"
+                            : "Classic Rules active (perks off in Settings)"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    appState.hearAnimalCall(companion)
+                } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(textAccent)
+                        .frame(width: 44, height: 44)
+                        .background(accent.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
+                .accessibilityLabel("Hear \(companion.name)'s call")
             }
-            Spacer(minLength: 0)
-            Button {
-                appState.hearAnimalCall(companion)
-            } label: {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(textAccent)
-                    .frame(width: 44, height: 44)
-                    .background(accent.opacity(0.14), in: Circle())
+
+            if appState.isCompanionPinned {
+                HStack(spacing: 8) {
+                    Text("Pinned across all worlds")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        appState.clearSelectedCompanion()
+                    } label: {
+                        Label("Follow World Auto", systemImage: "arrow.uturn.backward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(textAccent)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(accent.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(SanctuaryInteractiveButtonStyle())
+                    .accessibilityHint("Unpins \(companion.name) so Rusty, Mochi, and Pip accompany their home sanctuaries")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Hear \(companion.name)'s call")
         }
         .padding(14)
         .background(cardSurface(unlocked: true), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -151,26 +182,40 @@ struct SanctuaryView: View {
         let accent = BubblePalette.worldAccent(for: world)
         return GeometryReader { geo in
             ZStack {
+                LinearGradient(
+                    colors: BubblePalette.worldBackdropColors(for: world, dark: colorScheme == .dark),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
                 if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
                     backdrop
                         .resizable()
                         .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .opacity(colorScheme == .dark ? 0.42 : 0.78)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        .opacity(colorScheme == .dark ? 0.36 : 0.72)
                         .clipped()
-                } else {
-                    LinearGradient(
-                        colors: BubblePalette.worldBackdropColors(for: world, dark: colorScheme == .dark),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+                }
+
+                // Wide-friendly botanical edge framing so landscape iPad/Mac panoramas stay lush
+                Canvas { context, size in
+                    WingspanArtwork.drawHabitatBackdrop(
+                        in: &context,
+                        rect: CGRect(origin: .zero, size: size),
+                        world: world,
+                        dark: colorScheme == .dark,
+                        time: 0,
+                        reduceMotion: true
                     )
                 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
                 // Subtle vignette so perched medallions pop crisply
                 LinearGradient(
                     colors: [
-                        Color.black.opacity(colorScheme == .dark ? 0.30 : 0.04),
-                        Color.black.opacity(colorScheme == .dark ? 0.48 : 0.14),
+                        Color.black.opacity(colorScheme == .dark ? 0.28 : 0.03),
+                        Color.black.opacity(colorScheme == .dark ? 0.46 : 0.14),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -189,21 +234,19 @@ struct SanctuaryView: View {
                         inspectedAnimal = animal
                     } label: {
                         VStack(spacing: 3) {
-                            ZStack(alignment: .topTrailing) {
-                                AnimalPortraitView(
-                                    animal: animal,
-                                    mood: isActive ? .victory : .idle,
-                                    size: isActive ? 60 : 52,
-                                    locked: !unlocked
+                            AnimalPortraitView(
+                                animal: animal,
+                                mood: isActive ? .victory : .idle,
+                                size: isActive ? 62 : 54,
+                                locked: !unlocked
+                            )
+                            .overlay(
+                                Circle().stroke(
+                                    isActive ? Color.orange : (unlocked ? accent.opacity(0.85) : Color.secondary.opacity(0.45)),
+                                    lineWidth: isActive ? 2.8 : 1.8
                                 )
-                                .overlay(
-                                    Circle().stroke(
-                                        isActive ? Color.orange : (unlocked ? accent.opacity(0.85) : Color.secondary.opacity(0.45)),
-                                        lineWidth: isActive ? 2.8 : 1.8
-                                    )
-                                )
-                                .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
-                            }
+                            )
+                            .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
 
                             Text(unlocked ? animal.name : "\(prog.current)/\(prog.target)")
                                 .font(.caption2.weight(.bold).monospacedDigit())
@@ -214,7 +257,7 @@ struct SanctuaryView: View {
                         }
                         .frame(minWidth: 48, minHeight: 48)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
                     .position(x: geo.size.width * coord.x, y: geo.size.height * coord.y)
                     .accessibilityLabel(
                         unlocked
@@ -229,7 +272,7 @@ struct SanctuaryView: View {
                     .stroke(accent.opacity(colorSchemeContrast == .increased ? 0.72 : 0.34), lineWidth: 1.4)
             )
         }
-        .frame(height: 230)
+        .frame(height: 256)
     }
 
     private func animalCard(animal: SanctuaryAnimal, unlocked: Bool, isActive: Bool) -> some View {
@@ -247,7 +290,7 @@ struct SanctuaryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    AnimalPortraitView(animal: animal, mood: isActive ? .victory : .idle, size: 46, locked: !unlocked)
+                    AnimalPortraitView(animal: animal, mood: isActive ? .victory : .idle, size: 48, locked: !unlocked)
                         .overlay(Circle().stroke(isActive ? highlight : accent.opacity(unlocked ? 0.6 : 0.25), lineWidth: isActive ? 2.2 : 1.2))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(unlocked ? animal.name : "Hidden Visitor")
@@ -302,8 +345,7 @@ struct SanctuaryView: View {
                     )
             )
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(SanctuaryInteractiveButtonStyle())
         .accessibilityLabel(
             unlocked
                 ? "\(animal.name) the \(animal.species), \(isActive ? "active companion" : animal.trait.shortBadge)"
@@ -320,15 +362,18 @@ struct SanctuaryView: View {
 }
 
 /// Illustrated Wingspan-style specimen sheet displaying animal metadata, trait, vocalization,
-/// unlock goal progress, and 3 joyful verified naturalist facts.
+/// unlock goal progress with contextual play shortcut, and 3 joyful verified naturalist facts.
 struct SpecimenDetailSheet: View {
     let animal: SanctuaryAnimal
     let unlocked: Bool
     let isActive: Bool
+    let isPinned: Bool
     let progress: PlayerProgress
     let perksEnabled: Bool
     let onHearCall: () -> Void
     let onSelectCompanion: () -> Void
+    let onFollowWorldAuto: () -> Void
+    let onGoPlayGoal: (UnlockDestination) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -382,7 +427,6 @@ struct SpecimenDetailSheet: View {
                     }
 
                     if unlocked {
-                        // Wingspan metadata strip (stacks cleanly at accessibility text sizes)
                         if dynamicTypeSize.isAccessibilitySize {
                             VStack(spacing: 8) {
                                 metaPill(title: "Active", value: animal.activeTime)
@@ -397,7 +441,6 @@ struct SpecimenDetailSheet: View {
                             }
                         }
 
-                        // Companion trait + action buttons
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 Image(systemName: "sparkles")
@@ -417,34 +460,45 @@ struct SpecimenDetailSheet: View {
                                         .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .foregroundStyle(textAccent)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(SanctuaryInteractiveButtonStyle())
 
+                                let alreadyPinnedHere = isActive && isPinned
                                 Button(action: onSelectCompanion) {
-                                    Label(isActive ? "Active Companion" : "Bring Along", systemImage: isActive ? "checkmark.circle.fill" : "pawprint.fill")
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .background(isActive ? activeButtonFill : buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                        .foregroundStyle(.white)
+                                    Label(
+                                        alreadyPinnedHere ? "Pinned Companion" : (isActive ? "Pin Everywhere" : "Bring Along"),
+                                        systemImage: alreadyPinnedHere ? "checkmark.circle.fill" : "pawprint.fill"
+                                    )
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(alreadyPinnedHere ? activeButtonFill : buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .foregroundStyle(.white)
                                 }
-                                .buttonStyle(.plain)
-                                .disabled(isActive)
+                                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                                .disabled(alreadyPinnedHere)
+                            }
+
+                            if isActive && isPinned {
+                                Button(action: onFollowWorldAuto) {
+                                    Label("Return to World Founding Companions", systemImage: "arrow.uturn.backward")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .foregroundStyle(textAccent)
+                                }
+                                .buttonStyle(SanctuaryInteractiveButtonStyle())
                             }
                         }
                         .padding(14)
                         .background(noteSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                        // 3 Joyful Naturalist Field Notes
                         Text("Naturalist Field Notes")
                             .font(.system(.headline, design: .serif, weight: .bold))
 
                         ForEach(animal.facts) { note in
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(note.category.label.uppercased())
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(textAccent)
-                                    Spacer()
-                                }
+                                Text(note.category.label)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(textAccent)
                                 Text(note.title)
                                     .font(.system(.subheadline, design: .serif, weight: .bold))
                                 Text(note.body)
@@ -458,8 +512,8 @@ struct SpecimenDetailSheet: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("SANCTUARY INVITATION GOAL")
-                                .font(.caption2.weight(.bold))
+                            Text("Sanctuary Invitation Goal")
+                                .font(.caption.weight(.bold))
                                 .foregroundStyle(textAccent)
                             Text(animal.unlockGoal.description)
                                 .font(.headline)
@@ -468,9 +522,25 @@ struct SpecimenDetailSheet: View {
                             Text("Progress: \(goalProgress.current) / \(goalProgress.target)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                            Text(animal.unlockGoal.sourceHint)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text("Habitat: \(animal.habitatTag)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+
+                            Button {
+                                onGoPlayGoal(animal.unlockGoal.destination)
+                            } label: {
+                                Label(animal.unlockGoal.destination.buttonTitle, systemImage: "play.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .foregroundStyle(.white)
+                            }
+                            .buttonStyle(SanctuaryInteractiveButtonStyle())
+                            .padding(.top, 4)
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -487,7 +557,7 @@ struct SpecimenDetailSheet: View {
 
     private func metaPill(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title.uppercased())
+            Text(title)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.secondary)
             Text(value)

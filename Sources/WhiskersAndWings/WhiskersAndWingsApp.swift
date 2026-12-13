@@ -30,7 +30,7 @@ struct WhiskersAndWingsApp: App {
         Window("Whiskers & Wings", id: "main") {
             rootView
         }
-        .defaultSize(width: 480, height: 880)
+        .defaultSize(width: 960, height: 780)
         #else
         WindowGroup {
             rootView
@@ -60,6 +60,7 @@ struct WhiskersAndWingsApp: App {
                 }
             }
             .onDisappear {
+                appState.saveActiveRunSnapshot()
                 soundEngine.pauseForBackground()
             }
             .onChange(of: scenePhase) { _, phase in
@@ -67,6 +68,7 @@ struct WhiskersAndWingsApp: App {
                 case .active:
                     soundEngine.resumeIfNeeded()
                 case .inactive, .background:
+                    appState.saveActiveRunSnapshot()
                     soundEngine.pauseForBackground()
                 @unknown default:
                     break

@@ -6,6 +6,7 @@ import WhiskersCore
 struct GameScreenView: View {
     private enum PendingDestructiveAction: Equatable {
         case restart
+        case newEndlessSeed
         case leaveToHome
     }
 
@@ -46,6 +47,15 @@ struct GameScreenView: View {
         }
     }
 
+    private func requestNewEndlessSeed() {
+        if shouldConfirmLeavingRun {
+            appState.cancelAimDrag()
+            pendingAction = .newEndlessSeed
+        } else {
+            appState.rollNewEndlessSeed()
+        }
+    }
+
     private func requestLeaveHome() {
         if shouldConfirmLeavingRun {
             appState.cancelAimDrag()
@@ -67,14 +77,11 @@ struct GameScreenView: View {
 
                         VStack(spacing: 6) {
                             hudBar
+                            if let tip = appState.activeMechanicTip {
+                                mechanicTipBanner(tip: tip)
+                            }
                             BubbleCanvasView(appState: appState)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .overlay(alignment: .top) {
-                                    if let tip = appState.activeMechanicTip {
-                                        mechanicTipBanner(tip: tip)
-                                            .padding(.top, 6)
-                                    }
-                                }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -91,14 +98,11 @@ struct GameScreenView: View {
                         if let stage = appState.engine.stageDefinition {
                             starEfficiencyBar(stage: stage)
                         }
+                        if let tip = appState.activeMechanicTip {
+                            mechanicTipBanner(tip: tip)
+                        }
                         BubbleCanvasView(appState: appState)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .overlay(alignment: .top) {
-                                if let tip = appState.activeMechanicTip {
-                                    mechanicTipBanner(tip: tip)
-                                        .padding(.top, 6)
-                                }
-                            }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -140,22 +144,29 @@ struct GameScreenView: View {
             isBoardFocused = !modalOpen
             isModalFocused = modalOpen
         }
+        .onChange(of: pendingAction) { _, newValue in
+            appState.isConfirmingAction = (newValue != nil)
+        }
+        .onDisappear {
+            appState.isConfirmingAction = false
+        }
         .alert(
-            pendingAction == .restart ? "Restart Run?" : "Leave Game?",
+            pendingActionTitle,
             isPresented: Binding(
                 get: { pendingAction != nil },
                 set: { if !$0 { pendingAction = nil } }
             )
         ) {
-            Button(pendingAction == .restart ? "Restart" : "Leave", role: .destructive) {
+            Button(pendingActionConfirmLabel, role: .destructive) {
                 let action = pendingAction
                 pendingAction = nil
                 switch action {
                 case .restart:
                     appState.restartCurrentGame()
+                case .newEndlessSeed:
+                    appState.rollNewEndlessSeed()
                 case .leaveToHome:
-                    appState.isPaused = false
-                    appState.screen = .home
+                    appState.abandonRunToHome()
                 case nil:
                     break
                 }
@@ -164,11 +175,7 @@ struct GameScreenView: View {
                 pendingAction = nil
             }
         } message: {
-            Text(
-                pendingAction == .restart
-                    ? "Your current progress in this stage will be reset."
-                    : "Return to Home? Your current in-progress run will not be saved."
-            )
+            Text(pendingActionMessage)
         }
         .onKeyPress(keys: [.leftArrow]) { press in
             guard !hasModal else { return .ignored }
@@ -188,12 +195,25 @@ struct GameScreenView: View {
             return .handled
         }
         .onKeyPress(.return) {
+            if pendingAction != nil { return .ignored }
+            if appState.isPaused && appState.engine.status != .won && appState.engine.status != .lost {
+                appState.isPaused = false
+                return .handled
+            }
             if appState.engine.status == .won {
-                if case let .puzzle(stageId) = appState.engine.mode, stageId < 30 {
-                    appState.advanceToNextStage()
+                if case let .puzzle(stageId) = appState.engine.mode {
+                    if stageId < 30 {
+                        appState.advanceToNextStage()
+                    } else {
+                        appState.screen = .sanctuary
+                    }
                 } else {
                     appState.restartCurrentGame()
                 }
+                return .handled
+            }
+            if appState.engine.status == .lost {
+                appState.restartCurrentGame()
                 return .handled
             }
             guard !hasModal else { return .ignored }
@@ -207,12 +227,45 @@ struct GameScreenView: View {
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "fF")) { _ in
             guard !hasModal else { return .ignored }
-            appState.activateFireball()
+            if appState.engine.equippedBooster != nil {
+                appState.cancelBooster()
+            } else if appState.engine.superBeamAvailable {
+                appState.equipSuperBeam()
+            } else if appState.engine.beamReady {
+                appState.equipBeam()
+            }
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "bB")) { _ in
+            guard !hasModal else { return .ignored }
+            if appState.engine.equippedBooster == .beam {
+                appState.cancelBooster()
+            } else if appState.engine.beamReady {
+                appState.equipBeam()
+            }
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "sS")) { _ in
+            guard !hasModal else { return .ignored }
+            if appState.engine.equippedBooster == .superBeam {
+                appState.cancelBooster()
+            } else if appState.engine.superBeamAvailable {
+                appState.equipSuperBeam()
+            }
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "cC")) { _ in
+            guard !hasModal, appState.engine.equippedBooster != nil else { return .ignored }
+            appState.cancelBooster()
             return .handled
         }
         .onKeyPress(.escape) {
             if pendingAction != nil {
                 pendingAction = nil
+                return .handled
+            }
+            if appState.engine.equippedBooster != nil && !appState.isPaused && appState.engine.status == .ready {
+                appState.cancelBooster()
                 return .handled
             }
             if appState.engine.status == .ready || appState.engine.status == .firing {
@@ -236,6 +289,43 @@ struct GameScreenView: View {
         }
     }
 
+    private var pendingActionTitle: String {
+        switch pendingAction {
+        case .restart: return "Restart Run?"
+        case .newEndlessSeed: return "Roll New Seed?"
+        case .leaveToHome, nil: return "Leave Game?"
+        }
+    }
+
+    private var pendingActionConfirmLabel: String {
+        switch pendingAction {
+        case .restart: return "Restart"
+        case .newEndlessSeed: return "New Seed"
+        case .leaveToHome, nil: return "Leave"
+        }
+    }
+
+    private var pendingActionMessage: String {
+        let willResetStreak: Bool = {
+            guard appState.progress.stageWinStreak > 0 else { return false }
+            switch appState.engine.mode {
+            case .puzzle, .daily: return true
+            case .endless: return false
+            }
+        }()
+        let streakNote = willResetStreak
+            ? " This will also reset your \(appState.progress.stageWinStreak)-win streak."
+            : ""
+        switch pendingAction {
+        case .restart:
+            return "Your current progress in this stage will be reset.\(streakNote)"
+        case .newEndlessSeed:
+            return "Start a fresh Endless board with a new seed? Your current run will end."
+        case .leaveToHome, nil:
+            return "Return to Home and discard your in-progress run?\(streakNote)"
+        }
+    }
+
     private var hudBar: some View {
         HStack(spacing: 10) {
             Button {
@@ -246,22 +336,54 @@ struct GameScreenView: View {
                     .frame(width: 44, height: 44)
                     .background(pillSurface, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
             .accessibilityLabel("Home")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(modeTitle)
                     .font(.subheadline.weight(.bold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.76)
                 Text(pressureSubtitle)
                     .font(.caption)
                     .foregroundStyle(isPressureUrgent ? highlightText : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.80)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            if appState.progress.stageWinStreak >= 1 {
+                let streak = appState.progress.stageWinStreak
+                let superReady = streak >= GameEngine.superBeamStreakThreshold
+                Label("Streak \(streak)", systemImage: "flame.fill")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(
+                        superReady
+                            ? (colorScheme == .dark ? BubblePalette.superBeamGold : Color(red: 0.60, green: 0.30, blue: 0.00))
+                            : highlightText
+                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        (superReady ? BubblePalette.superBeamGold : highlightText).opacity(colorScheme == .dark ? 0.22 : 0.14),
+                        in: Capsule()
+                    )
+                    .accessibilityLabel("Win streak \(streak)\(superReady ? ", Super Beam unlocked" : "")")
+            }
+
+            if appState.engine.comboCount >= 2 {
+                Text("\(appState.engine.comboCount)x")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(highlightText)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(highlightText.opacity(colorScheme == .dark ? 0.22 : 0.14), in: Capsule())
+                    .accessibilityLabel("\(appState.engine.comboCount) combo streak")
+            }
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text("Score")
@@ -280,7 +402,7 @@ struct GameScreenView: View {
                     .frame(width: 44, height: 44)
                     .background(pillSurface, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
             .accessibilityLabel(appState.isPaused ? "Resume" : "Pause")
         }
         .padding(.horizontal, 6)
@@ -406,8 +528,8 @@ struct GameScreenView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if appState.preferences.companionPerksEnabled {
-                    Text("\(companion.trait.title) · \(companion.trait.shortBadge)")
+                if let runTrait = appState.engine.companionTrait {
+                    Text("\(runTrait.title) · \(runTrait.shortBadge)")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(textAccent)
                         .padding(.horizontal, 10)
@@ -498,7 +620,8 @@ struct GameScreenView: View {
                     .foregroundStyle(.secondary)
                 Text("Drag or ←/→ to aim (Shift for 1° fine aim)")
                 Text("Release or Return to shoot · Space to swap")
-                Text("F for Fireball · P pause · R restart")
+                Text("B Beam · S Super Beam · C/Esc cancel")
+                Text("F smart Beam toggle · P pause · R restart")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -553,51 +676,52 @@ struct GameScreenView: View {
     private var pauseOverlay: some View {
         let world = appState.engine.worldTheme
         let companion = appState.activeCompanion
-        let discoveredInWorld = AnimalFactCatalog.facts(in: world).first {
-            appState.progress.isFactUnlocked(stageId: $0.stageId, unlockAll: appState.preferences.unlockAllStages)
-        }
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages)
 
-        let bodyContent = VStack(spacing: 12) {
+        let infoContent = VStack(spacing: 10) {
             HStack(spacing: 12) {
                 AnimalPortraitView(animal: companion, mood: .idle, size: 52)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("\(companion.name) · \(world.title)")
                         .font(.subheadline.weight(.bold))
-                    if let note = discoveredInWorld {
-                        Text(note.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text("Clear a stage to unlock a naturalist field note!")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(
+                        appState.engine.companionTrait.map { "\($0.title) · \($0.shortBadge)" }
+                            ?? "Classic Rules active"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(textAccent)
+                    Text("Goal: \(appState.engine.objectiveSummary)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
             .padding(10)
             .background(noteSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(spacing: 10) {
-                actionButton("Resume", prominent: true) { appState.isPaused = false }
-                actionButton("Restart", prominent: false) { appState.restartCurrentGame() }
-                if case .endless = appState.engine.mode {
-                    actionButton("New Seed", prominent: false) { appState.rollNewEndlessSeed() }
-                }
-                actionButton("Home", prominent: false) {
-                    appState.isPaused = false
-                    appState.screen = .home
-                }
+            if let nextVisitor {
+                nextVisitorGoalCard(animal: nextVisitor)
             }
         }
 
         return modalCard(title: "Paused") {
-            ViewThatFits(in: .vertical) {
-                bodyContent
-                ScrollView {
-                    bodyContent
+            VStack(spacing: 12) {
+                ViewThatFits(in: .vertical) {
+                    infoContent
+                    ScrollView {
+                        infoContent
+                    }
+                    .frame(maxHeight: 220)
+                }
+
+                VStack(spacing: 10) {
+                    actionButton("Resume", prominent: true) { appState.isPaused = false }
+                    actionButton("Restart", prominent: false) { requestRestart() }
+                    if case .endless = appState.engine.mode {
+                        actionButton("New Seed", prominent: false) { requestNewEndlessSeed() }
+                    }
+                    actionButton("Home", prominent: false) { requestLeaveHome() }
                 }
             }
         }
@@ -606,70 +730,178 @@ struct GameScreenView: View {
     private var winOverlay: some View {
         let stars = appState.engine.starsForCurrentPuzzle()
         let isDaily: Bool
-        if case .daily = appState.engine.mode { isDaily = true } else { isDaily = false }
+        let puzzleStageId: Int?
+        switch appState.engine.mode {
+        case let .puzzle(id):
+            isDaily = false
+            puzzleStageId = id
+        case .daily:
+            isDaily = true
+            puzzleStageId = nil
+        case .endless:
+            isDaily = false
+            puzzleStageId = nil
+        }
+        let isGrandFinale = puzzleStageId == 30
+        let nextSanctuaryWorld: WorldTheme? = {
+            switch puzzleStageId {
+            case 10: return .sunlitCatLoft
+            case 20: return .songbirdCanopy
+            default: return nil
+            }
+        }()
+        let modalTitle: String = {
+            if isDaily { return "Daily Cleared!" }
+            if isGrandFinale { return "Grand Sanctuary Complete!" }
+            if puzzleStageId == 10 { return "Red Panda Grove Cleared!" }
+            if puzzleStageId == 20 { return "Sunlit Cat Loft Cleared!" }
+            return "Stage Cleared!"
+        }()
         let unlockedFact = appState.lastUnlockedFact ?? fallbackFactForCurrentMode()
+        let hasNextStage = (puzzleStageId ?? 30) < 30 && !isDaily
 
-        return modalCard(title: isDaily ? "Daily Cleared!" : "Stage Cleared!") {
-            ScrollView {
-                VStack(spacing: 14) {
-                    HStack(spacing: 8) {
-                        ForEach(0..<3, id: \.self) { index in
-                            Image(systemName: index < stars ? "star.fill" : "star")
-                                .font(.title)
-                                .foregroundStyle(index < stars ? highlightText : Color.secondary.opacity(0.45))
+        let detailsContent = VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { index in
+                    Image(systemName: index < stars ? "star.fill" : "star")
+                        .font(.title)
+                        .foregroundStyle(index < stars ? highlightText : Color.secondary.opacity(0.45))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(stars) out of 3 stars")
+
+            Text("Score \(appState.engine.score) · \(appState.engine.shotsFired) shots")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            if appState.progress.stageWinStreak >= 1 {
+                let streak = appState.progress.stageWinStreak
+                let superReady = streak >= GameEngine.superBeamStreakThreshold
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill")
+                    Text("Streak \(streak)\(superReady ? " · Super Beam Next Stage!" : "")")
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(highlightText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(highlightText.opacity(colorScheme == .dark ? 0.20 : 0.12), in: Capsule())
+            }
+
+            if isDaily {
+                let streak = appState.progress.activeDailyStreak(asOf: DailyChallenge.todayDateKey())
+                Text("Daily Streak: \(streak) day\(streak == 1 ? "" : "s")")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(highlightText)
+            }
+
+            if let arrivingWorld = nextSanctuaryWorld {
+                sanctuaryArrivalCard(world: arrivingWorld)
+            } else if isGrandFinale {
+                grandFinaleCard
+            }
+
+            if !appState.lastUnlockedAnimals.isEmpty {
+                ForEach(appState.lastUnlockedAnimals) { unlockedAnimal in
+                    sanctuaryVisitorCard(animal: unlockedAnimal)
+                }
+            } else if let nextGoal = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages) {
+                nextVisitorGoalCard(animal: nextGoal)
+            }
+
+            if let fact = unlockedFact {
+                factSpecimenCard(fact: fact)
+            }
+        }
+
+        return modalCard(title: modalTitle) {
+            VStack(spacing: 14) {
+                ScrollView {
+                    detailsContent
+                }
+                .frame(maxHeight: 290)
+
+                // Action buttons stay pinned below the scroll region so the primary CTA is always reachable
+                VStack(spacing: 10) {
+                    if let arrivingWorld = nextSanctuaryWorld {
+                        actionButton("Enter \(arrivingWorld.title)", prominent: true) {
+                            appState.advanceToNextStage()
+                        }
+                    } else if hasNextStage {
+                        actionButton("Next Stage", prominent: true) { appState.advanceToNextStage() }
+                    } else if isGrandFinale {
+                        actionButton("Visit My Sanctuary", prominent: true) {
+                            appState.screen = .sanctuary
                         }
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(stars) out of 3 stars")
 
-                    Text("Score \(appState.engine.score) · \(appState.engine.shotsFired) shots")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    if isDaily {
-                        let streak = appState.progress.activeDailyStreak(asOf: DailyChallenge.todayDateKey())
-                        Text("Daily Streak: \(streak) day\(streak == 1 ? "" : "s")")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(highlightText)
+                    actionButton(isDaily ? "Replay Daily" : "Replay Stage", prominent: !hasNextStage && !isGrandFinale) {
+                        appState.restartCurrentGame()
                     }
 
-                    if !appState.lastUnlockedAnimals.isEmpty {
-                        ForEach(appState.lastUnlockedAnimals) { unlockedAnimal in
-                            sanctuaryVisitorCard(animal: unlockedAnimal)
-                        }
-                    } else if let nextGoal = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages) {
-                        nextVisitorGoalCard(animal: nextGoal)
-                    }
-
-                    if let fact = unlockedFact {
-                        factSpecimenCard(fact: fact)
-                    }
-
-                    VStack(spacing: 10) {
-                        let hasNextStage: Bool = {
-                            if case let .puzzle(stageId) = appState.engine.mode, stageId < 30 {
-                                return true
-                            }
-                            return false
-                        }()
-                        if hasNextStage {
-                            actionButton("Next Stage", prominent: true) { appState.advanceToNextStage() }
-                        }
-                        actionButton(isDaily ? "Replay Daily" : "Replay Stage", prominent: !hasNextStage) {
-                            appState.restartCurrentGame()
-                        }
+                    HStack(spacing: 10) {
                         actionButton("Field Guide", prominent: false) {
                             appState.selectedWorld = unlockedFact?.world ?? appState.engine.worldTheme
                             appState.screen = .fieldGuide
                         }
-                        actionButton(isDaily ? "Home" : "Worlds & Stages", prominent: false) {
+                        actionButton(isDaily ? "Home" : "Worlds", prominent: false) {
                             appState.screen = isDaily ? .home : .worldSelect
                         }
                     }
                 }
             }
-            .frame(maxHeight: 370)
         }
+    }
+
+    private func sanctuaryArrivalCard(world: WorldTheme) -> some View {
+        let accent = BubblePalette.worldAccent(for: world)
+        let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
+        return HStack(spacing: 12) {
+            CompanionPortraitView(world: world, mood: .victory, size: 54)
+                .overlay(Circle().stroke(accent, lineWidth: 2))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("New Sanctuary Unlocked")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(textAccent)
+                Text("Welcome to \(world.title)")
+                    .font(.system(.subheadline, design: .serif, weight: .bold))
+                Text("\(world.companionName) the \(world.companionSpecies) awaits you ahead.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(accent.opacity(increaseContrast ? 0.78 : 0.48), lineWidth: increaseContrast ? 1.6 : 1.2)
+        )
+    }
+
+    private var grandFinaleCard: some View {
+        let visitors = SanctuaryCatalog.animals.filter {
+            appState.progress.isAnimalUnlocked($0.id, unlockAll: appState.preferences.unlockAllStages)
+        }.count
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("All Three Sanctuaries Mastered")
+                .font(.system(.subheadline, design: .serif, weight: .bold))
+                .foregroundStyle(highlightText)
+            Text("\(appState.progress.totalStars)/90 Stars · \(visitors)/\(SanctuaryCatalog.animals.count) Sanctuary Visitors welcomed across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(highlightText.opacity(0.45), lineWidth: 1.2)
+        )
     }
 
     private func fallbackFactForCurrentMode() -> AnimalFact? {
@@ -787,7 +1019,7 @@ struct GameScreenView: View {
     }
 
     private var lossOverlay: some View {
-        let outOfShots = appState.engine.remainingShotBudget == 0 && !appState.engine.grid.hasReachedDangerLine()
+        let outOfShots = appState.engine.remainingShotBudget == 0 && !appState.engine.hasReachedDangerLine
         let bodyContent = VStack(spacing: 14) {
             AnimalPortraitView(animal: appState.activeCompanion, mood: .danger, size: 64)
             Text("Score \(appState.engine.score) · Popped \(appState.engine.poppedCount)")
@@ -830,7 +1062,6 @@ struct GameScreenView: View {
             .padding(20)
             .focusable()
             .focused($isModalFocused)
-            .focusEffectDisabled()
         }
     }
 
@@ -851,7 +1082,7 @@ struct GameScreenView: View {
                 )
                 .foregroundStyle(prominent ? Color.white : Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SanctuaryInteractiveButtonStyle())
     }
 
     private var pillSurface: Color {

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var showResetAlert: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,7 +21,8 @@ struct SettingsView: View {
                         .font(.headline)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .keyboardShortcut(showResetAlert ? nil : .cancelAction)
                 Spacer()
                 Text("Settings & Accessibility")
                     .font(.headline)
@@ -131,22 +133,58 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        if appState.preferences.unlockAllStages {
+                            Label("Sandbox Mode Active — all stages & companions are temporarily unlocked.", systemImage: "lock.open.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(
+                                    BubblePalette.highlightTextColor(
+                                        dark: colorScheme == .dark,
+                                        increaseContrast: colorSchemeContrast == .increased
+                                    )
+                                )
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
 
                     sectionCard(title: "Controls") {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Touch / Mouse: Drag to aim with 1-bounce preview, release to shoot. Drag below the cannon to cancel.")
-                            Text("Keyboard (Mac): Left / Right aim (hold Shift for 1° fine aim), Up or Return fire, Space swap, Tab move focus, F Fireball when charged, P pause, R restart.")
+                            Text("Keyboard (Mac): Left / Right aim (hold Shift for 1° fine aim), Up or Return fire, Space swap, Tab move focus, B Column Beam, S Super Beam, F smart Beam toggle, C or Esc cancel Beam, P pause, R restart.")
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    sectionCard(title: "Progress Data") {
+                        Button(role: .destructive) {
+                            showResetAlert = true
+                        } label: {
+                            Label("Reset Sanctuary Progress", systemImage: "trash")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Color.red.opacity(colorScheme == .dark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(Color.red)
+                        }
+                        .buttonStyle(SanctuaryInteractiveButtonStyle())
+                        Text("Clears stage stars, visitor unlocks, streaks, and saved runs while keeping your audio and accessibility settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .padding(20)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
+        }
+        .alert("Reset All Progress?", isPresented: $showResetAlert) {
+            Button("Reset Progress", role: .destructive) {
+                appState.resetAllProgress()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This resets your unlocked stages, star records, Daily streaks, and Sanctuary visitors back to Stage 1. Your audio and accessibility preferences will stay unchanged.")
         }
     }
 

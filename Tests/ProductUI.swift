@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import Vision
 
-// Standalone offscreen macOS snapshot + Vision OCR check across Home, Field Guide, Worlds,
-// Gameplay (Red Panda Grove, Sunlit Cat Loft, Songbird Canopy iPad, Daily), Settings, and Large Text (.accessibility3).
+// Standalone offscreen macOS snapshot + Vision OCR suite (17 cases) covering Home, My Sanctuary (wide & portrait),
+// Field Guide, Worlds, Gameplay (Red Panda Grove, Lantern Rescue, Pause, Sunlit Cat Loft, Songbird Canopy Mac Tabletop,
+// Daily), Settings, Large Text (.accessibility3), Column Beam + Cancel, Super Beam + Streak, Falling Cascade, and Tall Scroll.
 @main
 struct ProductUI {
     struct UICase {
@@ -39,6 +40,17 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in state.screen = .home },
                 expectedLabels: ["Whiskers & Wings", "Play Stage 1", "Daily Challenge", "Field Guide", "Worlds & Stages", "Endless Arcade", "Settings"]
+            ),
+            UICase(
+                name: "sanctuary-diorama-wide-light",
+                width: 960, height: 780, large: false, dark: false,
+                setup: { state in
+                    state.preferences.unlockAllStages = true
+                    state.selectedWorld = .sunlitCatLoft
+                    state.selectCompanion(SanctuaryCatalog.animal(id: "domino")!)
+                    state.screen = .sanctuary
+                },
+                expectedLabels: ["My Sanctuary", "Follow World Auto", "Sunlit Cat Loft Visitors", "Mochi", "Domino"]
             ),
             UICase(
                 name: "sanctuary-diorama-light",
@@ -77,7 +89,17 @@ struct ProductUI {
                     state.startPuzzle(stageId: 1)
                     state.engine.setAimAngle(126.0 * .pi / 180.0)
                 },
-                expectedLabels: ["Stage 1", "Bamboo Sprouts", "Score", "Swap", "250"]
+                expectedLabels: ["Stage 1", "Bamboo Sprouts", "Aim, Bounce & Swap", "Score", "Swap", "250"]
+            ),
+            UICase(
+                name: "play-stage10-pause-portrait",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.startPuzzle(stageId: 10)
+                    state.activeMechanicTip = nil
+                    state.isPaused = true
+                },
+                expectedLabels: ["Paused", "Rusty", "Steady Perch", "Resume", "Restart", "Home"]
             ),
             UICase(
                 name: "play-stage2-lantern-rescue-light",
@@ -98,8 +120,8 @@ struct ProductUI {
                 expectedLabels: ["Stage 18", "Feather Toy", "Score", "Swap", "250"]
             ),
             UICase(
-                name: "play-stage30-songbird-ipad",
-                width: 1024, height: 768, large: false, dark: true,
+                name: "play-stage30-songbird-mac-tabletop",
+                width: 960, height: 780, large: false, dark: true,
                 setup: { state in
                     state.startPuzzle(stageId: 30)
                     state.engine.setAimAngle(118.0 * .pi / 180.0)
@@ -126,6 +148,138 @@ struct ProductUI {
                 width: 393, height: 960, large: true, dark: false,
                 setup: { state in state.screen = .home },
                 expectedLabels: ["Whiskers & Wings", "Play Stage 1", "Daily Challenge", "Field Guide"]
+            ),
+            UICase(
+                name: "play-beam-equipped-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.startPuzzle(stageId: 1)
+                    state.activeMechanicTip = nil
+                    state.engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+                    state.equipBeam()
+                    state.engine.setAimAngle(98.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 1", "Cancel", "Beam", "Score", "Swap"]
+            ),
+            UICase(
+                name: "play-super-beam-equipped-dark",
+                width: 393, height: 820, large: false, dark: true,
+                setup: { state in
+                    state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
+                    state.startPuzzle(stageId: 5)
+                    state.activeMechanicTip = nil
+                    state.equipSuperBeam()
+                    state.engine.setAimAngle(90.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 5", "Streak 3", "Super Beam", "Cancel", "Score"]
+            ),
+            UICase(
+                name: "play-falling-cascade-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    var layout: [HexCoord: BubbleKind] = [:]
+                    for row in 0...11 {
+                        layout[HexCoord(row: row, col: 0)] = .color(.green)
+                        layout[HexCoord(row: row, col: 1)] = .color(.yellow)
+                    }
+                    // Shot 1 target: (0,2)/(0,3) blue pair (builds comboCount = 1)
+                    layout[HexCoord(row: 0, col: 2)] = .color(.blue)
+                    layout[HexCoord(row: 0, col: 3)] = .color(.blue)
+                    // Shot 2 target: (0,5)/(0,6) red pair supporting 5 dangling bubbles (comboCount = 2 + cascade!)
+                    layout[HexCoord(row: 0, col: 5)] = .color(.red)
+                    layout[HexCoord(row: 0, col: 6)] = .color(.red)
+                    layout[HexCoord(row: 1, col: 6)] = .color(.purple)
+                    layout[HexCoord(row: 2, col: 6)] = .color(.green)
+                    layout[HexCoord(row: 2, col: 7)] = .color(.yellow)
+                    layout[HexCoord(row: 3, col: 6)] = .color(.blue)
+                    layout[HexCoord(row: 4, col: 6)] = .color(.orange)
+                    let cascadeStage = StageDefinition(
+                        id: 1,
+                        world: .redPandaGrove,
+                        stageInWorld: 1,
+                        name: "Cascade Showcase",
+                        shotsPerCeilingDrop: 12,
+                        allowSpecials: false,
+                        specialProbability: 0.0,
+                        parShots: 20,
+                        layout: layout,
+                        palette: [.red, .blue, .green, .yellow, .purple, .orange],
+                        objective: .clearAll
+                    )
+                    state.startPuzzle(stageId: 1)
+                    state.activeMechanicTip = nil
+
+                    var chosenSeed: UInt64 = 1
+                    for candidate in UInt64(1)...64 {
+                        let probe = GameEngine(customStage: cascadeStage, seed: candidate, initialBubble: .color(.blue))
+                        if probe.nextBubble == .color(.red) {
+                            chosenSeed = candidate
+                            break
+                        }
+                    }
+                    state.engine = GameEngine(customStage: cascadeStage, seed: chosenSeed, initialBubble: .color(.blue))
+                    state.displayCameraTopRow = state.engine.cameraTopRow
+
+                    // Shot 1: pop (0,2)/(0,3) blue -> comboCount = 1
+                    let targetBlue = state.engine.grid.center(for: HexCoord(row: 0, col: 2))
+                    state.engine.setAimAngle(Ballistics.aimAngle(from: state.engine.worldLauncherOrigin, toward: targetBlue)!)
+                    state.fireCurrentBubble()
+                    for _ in 0..<120 {
+                        state.stepSimulation(dt: 1.0 / 60.0)
+                        if state.engine.status == .ready { break }
+                    }
+                    // Clear Shot 1 transient effects so Shot 2 cascade is crisp
+                    for _ in 0..<60 {
+                        state.stepSimulation(dt: 1.0 / 60.0)
+                    }
+
+                    // Shot 2: pop (0,5)/(0,6) red -> comboCount = 2 + drop 5 bubbles + energy orbs!
+                    if state.engine.currentBubble != .color(.red) && state.engine.nextBubble == .color(.red) {
+                        state.swapBubbles()
+                    }
+                    let targetRed = state.engine.grid.center(for: HexCoord(row: 0, col: 5))
+                    state.engine.setAimAngle(Ballistics.aimAngle(from: state.engine.worldLauncherOrigin, toward: targetRed)!)
+                    state.fireCurrentBubble()
+                    for _ in 0..<120 {
+                        state.stepSimulation(dt: 1.0 / 60.0)
+                        if state.engine.status == .ready { break }
+                    }
+                    // Step 1 frame into active cascade (RunLoop display pump will advance ~0.1-0.4s naturally)
+                    state.stepSimulation(dt: 1.0 / 60.0)
+                    precondition(!state.fallingBubbles.isEmpty, "Expected live falling bubbles in cascade snapshot")
+                    precondition(!state.energyOrbs.isEmpty, "Expected live energy orbs in cascade snapshot")
+                    precondition(!state.scoreCallouts.isEmpty, "Expected live floating score popups in cascade snapshot")
+                },
+                expectedLabels: ["Stage 1", "2x", "11/18", "Score", "Swap"]
+            ),
+            UICase(
+                name: "play-tall-scrolled-dark",
+                width: 393, height: 820, large: false, dark: true,
+                setup: { state in
+                    state.startPuzzle(stageId: 5)
+                    state.activeMechanicTip = nil
+                    let initialTop = state.engine.cameraTopRow
+                    // Clear bottom-most rows across the width using Super/Column Beam sweeps so camera scrolls upward mid-stage
+                    for angleDeg in [52.0, 90.0, 128.0] {
+                        state.engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+                        state.equipBeam()
+                        state.engine.setAimAngle(angleDeg * .pi / 180.0)
+                        state.fireCurrentBubble()
+                        for _ in 0..<60 {
+                            state.stepSimulation(dt: 1.0 / 60.0)
+                            if state.engine.status == .ready { break }
+                        }
+                    }
+                    // Ease displayCameraTopRow to scrolled value and settle transient beam visuals
+                    for _ in 0..<45 {
+                        state.stepSimulation(dt: 1.0 / 60.0)
+                    }
+                    precondition(
+                        state.engine.cameraTopRow > 0.5 && state.engine.cameraTopRow < initialTop,
+                        "Expected partially scrolled tall viewport (initial=\(initialTop), now=\(state.engine.cameraTopRow))"
+                    )
+                },
+                expectedLabels: ["Stage 5", "above", "Score", "Swap"]
             ),
         ]
 

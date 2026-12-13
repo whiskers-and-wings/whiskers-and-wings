@@ -4,7 +4,7 @@ import WhiskersCore
 #endif
 
 /// Wingspan-inspired tactile playfield with living botanical backdrops, animated animal companion
-/// (Rusty / Mochi / Pip), 5 floor scoring buckets, combo charge ring + Fireball, and Apple Accessibility.
+/// (Rusty / Mochi / Pip), 5 floor scoring buckets, Bubble-charged Column Beam & Win-Streak Super Beam, and Apple Accessibility.
 struct BubbleCanvasView: View {
     @ObservedObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
@@ -25,10 +25,10 @@ struct BubbleCanvasView: View {
     }
 
     private var isTimelinePaused: Bool {
-        if appState.isPaused {
+        if appState.isPaused || appState.isConfirmingAction {
             return true
         }
-        let hasEffects = appState.hasActiveVisualEffects
+        let hasEffects = appState.isSimulatingEffects || appState.hasActiveVisualEffects
         switch appState.engine.status {
         case .won, .lost:
             return !hasEffects
@@ -119,20 +119,45 @@ struct BubbleCanvasView: View {
                 .accessibilityAction(named: Text("Swap bubble")) {
                     appState.swapBubbles()
                 }
-                .accessibilityAction(named: Text("Activate Fireball")) {
-                    appState.activateFireball()
+                .accessibilityAction(named: Text("Equip Column Beam")) {
+                    appState.equipBeam()
+                }
+                .accessibilityAction(named: Text("Equip Super Beam")) {
+                    appState.equipSuperBeam()
+                }
+                .accessibilityAction(named: Text("Cancel Beam")) {
+                    appState.cancelBooster()
                 }
 
                 // Hoisted outside TimelineView so interactive SwiftUI controls don't rebuild at 60Hz (#8)
-                // Companion stays perched permanently beside the launcher; Fireball has its own dedicated slot.
+                // Companion stays perched beside the launcher; Beam meter, Super Beam, Cancel, and Swap have >=48pt separation.
                 companionOverlay(layout: layout)
 
-                if appState.engine.fireballReady && appState.engine.status == .ready {
-                    fireballOverlay(layout: layout)
+                if appState.engine.status == .ready || appState.engine.status == .firing {
+                    beamOverlay(layout: layout)
+                }
+
+                if appState.engine.superBeamAvailable && appState.engine.status == .ready {
+                    superBeamOverlay(layout: layout)
+                        .transition(.scale(scale: 0.78).combined(with: .opacity))
+                }
+
+                if appState.engine.equippedBooster != nil && appState.engine.status == .ready {
+                    cancelBoosterOverlay(layout: layout)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
 
                 swapOverlay(layout: layout)
             }
+            .onAppear {
+                appState.reduceMotionEnabled = reduceMotion
+            }
+            .onChange(of: reduceMotion) { _, newValue in
+                appState.reduceMotionEnabled = newValue
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.68), value: appState.engine.beamReady)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.68), value: appState.engine.superBeamAvailable)
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.75), value: appState.engine.equippedBooster)
         }
     }
 
@@ -156,16 +181,52 @@ struct BubbleCanvasView: View {
     }
 
     private var playfieldAccessibilityValue: String {
-        let remaining = appState.engine.grid.cells.count
-        let current = appState.engine.currentBubble.accessibilityName
-        let next = appState.engine.nextBubble.accessibilityName
-        let dangerText = appState.engine.grid.isInDangerZone() ? ", danger zone active" : ""
-        return "Current bubble \(current), next \(next), \(aimAccessibilityDescription), \(remaining) bubbles on board\(dangerText)"
+        let engine = appState.engine
+        let remaining = engine.grid.cells.count
+        let current = engine.currentBubble.accessibilityName
+        let next = engine.nextBubble.accessibilityName
+        var parts: [String] = []
+        if let booster = engine.equippedBooster {
+            parts.append(booster == .superBeam ? "Super Beam equipped" : "Column Beam equipped")
+            parts.append(aimAccessibilityDescription)
+            if let guide = appState.cachedAimGuide() {
+                let n = guide.predictedBeamCoords.count
+                parts.append("targeting \(n) \(n == 1 ? "bubble" : "bubbles")")
+            }
+        } else {
+            parts.append("Current bubble \(current)")
+            parts.append("next \(next)")
+            parts.append(aimAccessibilityDescription)
+            if let guide = appState.cachedAimGuide(), !guide.predictedMatchCoords.isEmpty {
+                let matchTotal = guide.predictedMatchCoords.count + 1
+                let targetsLantern = !guide.predictedMatchCoords.isDisjoint(with: engine.remainingLanternCoords)
+                parts.append(targetsLantern ? "predicts \(matchTotal)-bubble match freeing a lantern" : "predicts \(matchTotal)-bubble match")
+            }
+        }
+        parts.append("\(remaining) bubbles on board")
+        let hiddenRows = Int(engine.cameraTopRow.rounded())
+        if hiddenRows > 0 {
+            parts.append("\(hiddenRows) hidden \(hiddenRows == 1 ? "row" : "rows") above")
+        }
+        switch engine.mode {
+        case .puzzle, .daily:
+            if let budget = engine.remainingShotBudget {
+                parts.append("\(budget) Zen shots left")
+            } else {
+                parts.append("ceiling drops in \(engine.shotsUntilCeilingDrop) shots")
+            }
+        case .endless:
+            parts.append("new row in \(engine.missesUntilRowPush) misses")
+        }
+        if engine.isInDangerZone {
+            parts.append("danger zone active")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func companionScreenPos(layout: BoardLayout) -> CGPoint {
         let base = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 8.0, y: HexGrid.launcherOrigin.y - 0.45)
+            Point2D(x: HexGrid.launcherOrigin.x - 9.0, y: HexGrid.launcherOrigin.y - 0.15)
         )
         return CGPoint(
             x: max(layout.boardRect.minX + 24, base.x),
@@ -173,16 +234,39 @@ struct BubbleCanvasView: View {
         )
     }
 
-    private func fireballScreenPos(layout: BoardLayout) -> CGPoint {
+    private func beamScreenPos(layout: BoardLayout) -> CGPoint {
         let comp = companionScreenPos(layout: layout)
-        let base = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x - 3.3, y: HexGrid.launcherOrigin.y - 1.55)
-        )
-        let minSeparation: CGFloat = 48 // Guarantees zero overlap between 44x44 hit targets even on narrow screens
-        if abs(base.x - comp.x) < minSeparation && abs(base.y - comp.y) < minSeparation {
-            return CGPoint(x: base.x, y: comp.y - minSeparation)
+        let base = layout.toScreenPoint(AppState.beamMeterBoardPoint)
+        let minSeparation: CGFloat = 48
+        if hypot(base.x - comp.x, base.y - comp.y) < minSeparation {
+            return CGPoint(x: max(base.x, comp.x + minSeparation), y: comp.y - 18)
         }
         return base
+    }
+
+    private func superBeamScreenPos(layout: BoardLayout) -> CGPoint {
+        let swapPos = swapScreenPos(layout: layout)
+        let launcherPos = layout.toScreenPoint(HexGrid.launcherOrigin)
+        let base = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x + 4.4, y: HexGrid.launcherOrigin.y - 1.95)
+        )
+        let clampedX = min(layout.boardRect.maxX - 38, max(launcherPos.x + 52, base.x))
+        let minSeparation: CGFloat = 52
+        if hypot(clampedX - swapPos.x, base.y - swapPos.y) < minSeparation {
+            return CGPoint(x: clampedX, y: swapPos.y - minSeparation)
+        }
+        return CGPoint(x: clampedX, y: base.y)
+    }
+
+    private func swapScreenPos(layout: BoardLayout) -> CGPoint {
+        let rawCenter = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x + 7.8, y: HexGrid.launcherOrigin.y - 0.15)
+        )
+        let bubbleSize = min(max(26, layout.scale * 1.95), 42)
+        let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
+        let estimatedWidth: CGFloat = showDoublePeek ? (max(48, bubbleSize + 12) + 6 + max(30, bubbleSize * 0.65)) : max(48, bubbleSize + 12)
+        let clampedX = min(layout.boardRect.maxX - estimatedWidth * 0.5 - 6, rawCenter.x)
+        return CGPoint(x: clampedX, y: rawCenter.y)
     }
 
     private func companionOverlay(layout: BoardLayout) -> some View {
@@ -219,6 +303,7 @@ struct BubbleCanvasView: View {
                     custom
                         .resizable()
                         .scaledToFill()
+                        .scaleEffect(1.24)
                         .frame(width: avatarSize, height: avatarSize)
                         .clipShape(Circle())
                         .overlay(
@@ -255,25 +340,115 @@ struct BubbleCanvasView: View {
         .accessibilityHint("Tap to hear \(companion.name)'s call")
     }
 
-    private func fireballOverlay(layout: BoardLayout) -> some View {
-        let pos = fireballScreenPos(layout: layout)
-        let size = min(max(24, layout.scale * 1.78), 38)
+    private func beamOverlay(layout: BoardLayout) -> some View {
+        let pos = beamScreenPos(layout: layout)
+        let size = min(max(26, layout.scale * 1.85), 38)
+        let engine = appState.engine
+        let ready = engine.beamReady && engine.status == .ready
+        let equipped = engine.equippedBooster == .beam
+        let progressFrac = min(1.0, Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold)))
+        let pulseScale: CGFloat = (!reduceMotion && appState.isBeamReadyPulsing) ? 1.12 : 1.0
+
+        return Group {
+            if ready {
+                Button {
+                    appState.equipBeam()
+                } label: {
+                    VStack(spacing: 2) {
+                        ZStack {
+                            Circle()
+                                .fill(BubblePalette.beamCyan.opacity(equipped ? 0.42 : 0.25))
+                                .frame(width: size + 8, height: size + 8)
+                            Circle()
+                                .stroke(
+                                    equipped ? Color.white : BubblePalette.beamCyan,
+                                    lineWidth: equipped ? 2.6 : 2.0
+                                )
+                                .frame(width: size + 6, height: size + 6)
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: size * 0.48, weight: .black))
+                                .foregroundStyle(colorScheme == .dark ? Color.white : Color(red: 0.04, green: 0.34, blue: 0.52))
+                        }
+                        Text("Beam")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(colorScheme == .dark ? BubblePalette.beamCyan : Color(red: 0.04, green: 0.36, blue: 0.56))
+                            .lineLimit(1)
+                    }
+                    .scaleEffect(pulseScale)
+                    .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.65), value: appState.isBeamReadyPulsing)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Equip Column Beam")
+                .accessibilityHint("Equips a straight piercing laser column through the bubble stack")
+            } else {
+                VStack(spacing: 2) {
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14),
+                                lineWidth: 3.0
+                            )
+                            .frame(width: size, height: size)
+                        Circle()
+                            .trim(from: 0, to: progressFrac)
+                            .stroke(
+                                BubblePalette.beamCyan,
+                                style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: size, height: size)
+                        Text("\(engine.beamCharge)/\(engine.beamChargeThreshold)")
+                            .font(.system(size: max(9, size * 0.28), weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    }
+                    Text("Beam")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Column Beam charge: \(engine.beamCharge) of \(engine.beamChargeThreshold) bubbles")
+            }
+        }
+        .position(pos)
+    }
+
+    private func superBeamOverlay(layout: BoardLayout) -> some View {
+        let pos = superBeamScreenPos(layout: layout)
+        let size = min(max(26, layout.scale * 1.85), 38)
+        let equipped = appState.engine.equippedBooster == .superBeam
 
         return Button {
-            appState.activateFireball()
+            appState.equipSuperBeam()
         } label: {
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 ZStack {
                     Circle()
-                        .fill(Color.orange.opacity(0.32))
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    BubblePalette.superBeamGold.opacity(equipped ? 0.55 : 0.35),
+                                    BubblePalette.beamCyan.opacity(equipped ? 0.45 : 0.26),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
                         .frame(width: size + 8, height: size + 8)
-                    BubbleBadgeView(
-                        kind: .fireball,
-                        symbolMode: effectiveSymbolMode,
-                        diameter: size * 0.84
-                    )
+                    Circle()
+                        .stroke(
+                            equipped ? Color.white : BubblePalette.superBeamGold,
+                            lineWidth: equipped ? 2.8 : 2.0
+                        )
+                        .frame(width: size + 6, height: size + 6)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: size * 0.48, weight: .bold))
+                        .foregroundStyle(colorScheme == .dark ? BubblePalette.superBeamGold : Color(red: 0.58, green: 0.30, blue: 0.02))
                 }
-                Text("Fireball")
+                Text("Super Beam")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(
                         BubblePalette.highlightTextColor(
@@ -282,22 +457,53 @@ struct BubbleCanvasView: View {
                         )
                     )
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.plain)
         .position(pos)
-        .accessibilityLabel("Activate piercing Fireball")
-        .accessibilityHint("Loads a piercing fireball that burns straight to the ceiling")
+        .accessibilityLabel("Equip Super Beam")
+        .accessibilityHint("Equips a wide golden-cyan win-streak laser beam")
+    }
+
+    private func cancelBoosterOverlay(layout: BoardLayout) -> some View {
+        // Sits cleanly along the bottom basket center bar (like Bubble Pop!) with zero overlap on boosters or playable rows
+        let pos = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x, y: HexGrid.bucketTopY + 0.80)
+        )
+        let isSuper = appState.engine.equippedBooster == .superBeam
+        let ringColor = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
+
+        return Button {
+            appState.cancelBooster()
+        } label: {
+            Label("Cancel", systemImage: "xmark.circle.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 64, minHeight: 44)
+                .background(
+                    Color.black.opacity(colorScheme == .dark ? 0.80 : 0.74),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(ringColor, lineWidth: increaseContrast ? 2.4 : 1.8)
+                )
+                .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+        }
+        .buttonStyle(.plain)
+        .position(pos)
+        .accessibilityLabel("Cancel \(isSuper ? "Super Beam" : "Column Beam")")
+        .accessibilityHint("Unequips the active beam without spending charge or streak")
     }
 
     private func swapOverlay(layout: BoardLayout) -> some View {
-        let nextCenter = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x + 6.2, y: HexGrid.launcherOrigin.y - 0.45)
-        )
         let bubbleSize = min(max(26, layout.scale * 1.95), 42)
-        let canSwap = appState.engine.status == .ready && appState.engine.currentBubble != .fireball
-        let showDoublePeek = appState.engine.companionTrait == .doublePeek
+        let canSwap = appState.engine.status == .ready && appState.engine.equippedBooster == nil && appState.engine.currentBubble != .fireball
+        let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
+        let nextCenter = swapScreenPos(layout: layout)
 
         return HStack(spacing: 6) {
             Button {
@@ -315,8 +521,8 @@ struct BubbleCanvasView: View {
                         )
                     }
                     Label("Swap", systemImage: "arrow.left.arrow.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.primary.opacity(0.82))
                         .lineLimit(1)
                 }
                 .frame(minWidth: 44, minHeight: 44)
@@ -325,7 +531,7 @@ struct BubbleCanvasView: View {
             .buttonStyle(.plain)
             .disabled(!canSwap)
             .accessibilityLabel("Swap bubble, next is \(appState.engine.nextBubble.accessibilityName)")
-            .accessibilityHint(canSwap ? "Swaps current and next bubble" : "Unavailable while firing or holding Fireball")
+            .accessibilityHint(canSwap ? "Swaps current and next bubble" : "Unavailable while firing or while a Beam is equipped")
 
             if showDoublePeek, let upcoming = appState.engine.upcomingBubble {
                 VStack(spacing: 1) {
@@ -335,8 +541,8 @@ struct BubbleCanvasView: View {
                         diameter: bubbleSize * 0.56
                     )
                     Text("Then")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.primary.opacity(0.76))
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Upcoming bubble after next: \(upcoming.accessibilityName)")
@@ -354,6 +560,7 @@ struct BubbleCanvasView: View {
         let dark = colorScheme == .dark
         let engine = appState.engine
         let animTime = reduceMotion ? 0.0 : time
+        let camTop = appState.displayCameraTopRow
 
         let shakeOffset: CGSize
         if !reduceMotion && appState.shakeTimeRemaining > 0 {
@@ -413,7 +620,7 @@ struct BubbleCanvasView: View {
                 ceilingImminent = false
             }
 
-            let ceilingBottomY = layout.toScreenY(engine.grid.ceilingY())
+            let ceilingBottomY = layout.toScreenY(engine.grid.ceilingY(), cameraTopRow: camTop)
             drawThemedCeiling(
                 in: &layer,
                 boardRect: boardRect,
@@ -425,7 +632,7 @@ struct BubbleCanvasView: View {
             )
 
             // 3. Danger-Zone Heartbeat (#9)
-            let inDanger = engine.grid.isInDangerZone() && engine.status != .won
+            let inDanger = engine.isInDangerZone && engine.status != .won
             let dangerY = layout.toScreenY(HexGrid.dangerLineY)
             let heartbeat = inDanger
                 ? (reduceMotion ? 0.85 : (0.55 + 0.45 * pow(0.5 + 0.5 * sin(time * 6.5), 2.0)))
@@ -456,10 +663,20 @@ struct BubbleCanvasView: View {
 
             let screenRadius = layout.scale * CGFloat(HexGrid.bubbleRadius) * 0.96
 
-            // 5. 1-bounce dotted aim guide + predicted snap ghost cell (cached across idle frames)
-            let liveAimGuide = appState.cachedAimGuide()
+            // 5. 1-bounce dotted aim guide or straight Column Beam preview (hidden briefly while camera is gliding)
+            let isCameraSettled = abs(camTop - engine.cameraTopRow) < 0.05
+            let liveAimGuide = isCameraSettled ? appState.cachedAimGuide() : nil
             if let guide = liveAimGuide {
-                drawAimGuide(in: &layer, guide: guide, engine: engine, layout: layout, screenRadius: screenRadius, dark: dark, time: animTime)
+                drawAimGuide(
+                    in: &layer,
+                    guide: guide,
+                    engine: engine,
+                    layout: layout,
+                    screenRadius: screenRadius,
+                    cameraTopRow: engine.cameraTopRow,
+                    dark: dark,
+                    time: animTime
+                )
             }
 
             // Build quick lookup for 1-ring hex neighbor snap ripples
@@ -476,16 +693,23 @@ struct BubbleCanvasView: View {
                 }
             }
 
-            // 6. Settled board bubbles (with snap ripples, match-ready glow, lantern halos, and imminent danger tremor)
+            // 6. Settled board bubbles (with camera scroll, snap ripples, match/beam glow, lantern halos, and danger tremor)
             let shimmerX: CGFloat = (!reduceMotion && ceilingImminent) ? CGFloat(sin(time * 28.0)) * 1.4 : 0
             let previewMatches = liveAimGuide?.predictedMatchCoords ?? []
+            let previewBeamCoords = liveAimGuide?.predictedBeamCoords ?? []
+            let beamHighlightColor: Color = (engine.equippedBooster == .superBeam)
+                ? BubblePalette.superBeamGold
+                : BubblePalette.beamCyan
             let lanternCoords = engine.remainingLanternCoords
             let previewPulse = reduceMotion ? 0.78 : (0.55 + 0.45 * sin(time * 8.0))
             let lanternPulse = reduceMotion ? 0.85 : (0.68 + 0.32 * sin(time * 5.2))
             for (coord, kind) in engine.grid.cells {
-                let pt = layout.toScreenPoint(engine.grid.center(for: coord))
+                let pt = layout.toScreenPoint(engine.grid.center(for: coord), cameraTopRow: camTop)
+                if pt.y < boardRect.minY - screenRadius * 2.2 {
+                    continue
+                }
                 let visualRow = coord.row + engine.grid.ceilingDropOffset
-                let dangerTremor: CGFloat = (!reduceMotion && inDanger && visualRow >= HexGrid.dangerRow - 2)
+                let dangerTremor: CGFloat = (!reduceMotion && inDanger && Double(visualRow) - camTop >= Double(HexGrid.dangerRow - 2))
                     ? CGFloat(sin(time * 36.0 + Double(coord.col))) * 1.1
                     : 0
                 let ripple = rippleOffsets[coord] ?? .zero
@@ -494,7 +718,15 @@ struct BubbleCanvasView: View {
                     y: pt.y + ripple.y
                 )
 
-                if previewMatches.contains(coord) {
+                if previewBeamCoords.contains(coord) {
+                    let haloR = screenRadius * 1.18
+                    let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
+                    layer.stroke(
+                        Path(ellipseIn: haloRect),
+                        with: .color(beamHighlightColor.opacity(0.88 * previewPulse)),
+                        lineWidth: max(2.2, screenRadius * 0.20)
+                    )
+                } else if previewMatches.contains(coord) {
                     let haloR = screenRadius * 1.16
                     let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
                     layer.stroke(
@@ -548,10 +780,42 @@ struct BubbleCanvasView: View {
                 }
             }
 
-            // 7. Horizontal Lightning Beams (#6)
+            // Subtle top mist edge & hidden-row indicator when tall level is scrolled down
+            if camTop > 0.05 {
+                let mistH = layout.scale * 1.5
+                let mistRect = CGRect(x: boardRect.minX, y: boardRect.minY, width: boardRect.width, height: mistH)
+                let mistBase = dark ? Color(red: 0.05, green: 0.08, blue: 0.08) : Color(red: 0.96, green: 0.95, blue: 0.90)
+                layer.fill(
+                    Path(mistRect),
+                    with: .linearGradient(
+                        Gradient(colors: [mistBase.opacity(0.78), mistBase.opacity(0.0)]),
+                        startPoint: CGPoint(x: mistRect.midX, y: mistRect.minY),
+                        endPoint: CGPoint(x: mistRect.midX, y: mistRect.maxY)
+                    )
+                )
+                let hiddenRows = max(1, Int(ceil(camTop)))
+                let pillText = Text("▲ \(hiddenRows) row\(hiddenRows == 1 ? "" : "s") above")
+                    .font(.system(size: max(10, min(12, layout.scale * 0.65)), weight: .bold, design: .rounded))
+                    .foregroundColor(dark ? .white.opacity(0.92) : Color(red: 0.22, green: 0.18, blue: 0.12).opacity(0.92))
+                let pillW: CGFloat = max(92, layout.scale * 6.2)
+                let pillH: CGFloat = 20
+                let pillRect = CGRect(
+                    x: boardRect.midX - pillW * 0.5,
+                    y: boardRect.minY + 5,
+                    width: pillW,
+                    height: pillH
+                )
+                layer.fill(
+                    Capsule().path(in: pillRect),
+                    with: .color(dark ? Color.black.opacity(0.58) : Color.white.opacity(0.78))
+                )
+                layer.draw(pillText, at: CGPoint(x: pillRect.midX, y: pillRect.midY), anchor: .center)
+            }
+
+            // 7. Horizontal Lightning Beams (#6) & Column / Super Beams
             for beam in appState.lightningBeams {
                 let alpha = max(0, 1.0 - (beam.age / beam.duration))
-                let y = layout.toScreenY(beam.boardY)
+                let y = layout.toScreenY(beam.boardY, cameraTopRow: camTop)
                 var bolt = Path()
                 bolt.move(to: CGPoint(x: boardRect.minX, y: y))
                 for seg in 1...14 {
@@ -564,30 +828,95 @@ struct BubbleCanvasView: View {
                 layer.stroke(bolt, with: .color(Color.white.opacity(alpha)), lineWidth: max(2.2, screenRadius * 0.22))
             }
 
-            // 8. Falling detached bubbles dropping into floor buckets
-            for falling in appState.fallingBubbles {
-                let pt = layout.toScreenPoint(falling.position)
-                let fade = falling.landedInBucket ? max(0, 1.0 - (falling.position.y - HexGrid.bucketTopY) * 0.65) : 1.0
-                layer.opacity = fade
-                BubblePalette.drawBubble(
-                    in: &layer,
-                    kind: falling.kind,
-                    center: pt,
-                    radius: screenRadius * 0.94,
-                    symbolMode: effectiveSymbolMode,
-                    time: animTime,
-                    increaseContrast: increaseContrast,
-                    dark: dark
+            for beam in appState.columnBeams {
+                let p = min(1.0, beam.age / beam.duration)
+                let fade = max(0.0, 1.0 - p)
+                let originPt = layout.toScreenPoint(beam.origin)
+                let endPt = layout.toScreenPoint(beam.endpoint)
+                let isSuper = (beam.kind == .superBeam)
+                let primary = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
+                let secondary = isSuper ? BubblePalette.beamCyan : Color.white
+                let fullWidth = CGFloat(isSuper ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius) * layout.scale * 2.0
+
+                var ray = Path()
+                ray.move(to: originPt)
+                ray.addLine(to: endPt)
+
+                layer.stroke(
+                    ray,
+                    with: .color(primary.opacity(fade * 0.34)),
+                    style: StrokeStyle(lineWidth: fullWidth * CGFloat(1.10 - 0.30 * p), lineCap: .round)
                 )
-                layer.opacity = 1.0
+                layer.stroke(
+                    ray,
+                    with: .color(primary.opacity(fade * 0.85)),
+                    style: StrokeStyle(lineWidth: max(6.0, fullWidth * 0.48 * CGFloat(1.05 - 0.25 * p)), lineCap: .round)
+                )
+                layer.stroke(
+                    ray,
+                    with: .color(secondary.opacity(fade)),
+                    style: StrokeStyle(lineWidth: max(2.4, fullWidth * 0.18 * CGFloat(1.0 - 0.20 * p)), lineCap: .round)
+                )
+
+                if !reduceMotion {
+                    let shockR = screenRadius * CGFloat(0.9 + p * (isSuper ? 3.2 : 2.2))
+                    for centerPt in [originPt, endPt] {
+                        let shockRect = CGRect(x: centerPt.x - shockR, y: centerPt.y - shockR, width: shockR * 2, height: shockR * 2)
+                        layer.stroke(
+                            Path(ellipseIn: shockRect),
+                            with: .color(primary.opacity(fade * 0.78)),
+                            lineWidth: max(1.5, 3.5 * CGFloat(fade))
+                        )
+                    }
+                }
             }
 
-            // 9. Pop burst rings & botanical petal sparkles
+            // 8. Falling detached bubbles (viewport space) with squash-and-stretch
+            for falling in appState.fallingBubbles {
+                let pt = layout.toScreenPoint(falling.position)
+                let stretchY: CGFloat = reduceMotion ? 1.0 : CGFloat(1.0 + min(0.22, abs(falling.vy) * 0.006))
+                let stretchX: CGFloat = 1.0 / stretchY
+                let fade = falling.bounceCount >= 1
+                    ? max(0.35, 1.0 - max(0.0, falling.position.y - HexGrid.bucketTopY) * 0.55)
+                    : 1.0
+                layer.drawLayer { bubbleLayer in
+                    bubbleLayer.opacity = fade
+                    bubbleLayer.translateBy(x: pt.x, y: pt.y)
+                    bubbleLayer.scaleBy(x: stretchX, y: stretchY)
+                    BubblePalette.drawBubble(
+                        in: &bubbleLayer,
+                        kind: falling.kind,
+                        center: .zero,
+                        radius: screenRadius * 0.94,
+                        symbolMode: effectiveSymbolMode,
+                        time: animTime,
+                        increaseContrast: increaseContrast,
+                        dark: dark
+                    )
+                }
+            }
+
+            // 9. Pop burst rings, crisp flash cores & botanical petal sparkles
             for burst in appState.popBursts {
                 let progress = burst.age / burst.duration
-                let center = layout.toScreenPoint(burst.position)
+                let center = layout.toScreenPoint(burst.position, cameraTopRow: burst.isViewportSpace ? 0.0 : camTop)
                 let ringR = screenRadius * (0.72 + CGFloat(progress) * (reduceMotion ? 0.45 : 1.42))
                 let alpha = max(0, 1.0 - progress)
+
+                if burst.age < 0.10 {
+                    let flashP = 1.0 - (burst.age / 0.10)
+                    let outerR = screenRadius * CGFloat(1.05 + (burst.age / 0.10) * 0.42)
+                    let innerR = screenRadius * 0.62
+                    layer.fill(
+                        Path(ellipseIn: CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)),
+                        with: .color(burst.color.opacity(flashP * 0.55))
+                    )
+                    layer.fill(
+                        Path(ellipseIn: CGRect(x: center.x - innerR, y: center.y - innerR, width: innerR * 2, height: innerR * 2)),
+                        with: .color(Color.white.opacity(flashP * 0.92))
+                    )
+                }
+
                 let ring = Path(ellipseIn: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2))
                 layer.stroke(ring, with: .color(burst.color.opacity(alpha * 0.9)), lineWidth: max(1.5, 4.0 * CGFloat(alpha)))
                 if !reduceMotion {
@@ -612,14 +941,17 @@ struct BubbleCanvasView: View {
 
             // 10. In-flight projectile (with blazing comet trail for Fireball)
             if let projectile = engine.activeProjectile {
-                let pt = layout.toScreenPoint(projectile.position)
+                let pt = layout.toScreenPoint(projectile.position, cameraTopRow: camTop)
                 if projectile.kind == .fireball && !reduceMotion {
                     let speed = max(1.0, hypot(projectile.velocity.dx, projectile.velocity.dy))
                     let nx = projectile.velocity.dx / speed
                     let ny = projectile.velocity.dy / speed
                     for tail in 1...5 {
                         let offset = Double(tail) * 0.55
-                        let tp = layout.toScreenPoint(Point2D(x: projectile.position.x - nx * offset, y: projectile.position.y - ny * offset))
+                        let tp = layout.toScreenPoint(
+                            Point2D(x: projectile.position.x - nx * offset, y: projectile.position.y - ny * offset),
+                            cameraTopRow: camTop
+                        )
                         let tr = screenRadius * CGFloat(1.0 - Double(tail) * 0.14)
                         layer.fill(
                             Path(ellipseIn: CGRect(x: tp.x - tr, y: tp.y - tr, width: tr * 2, height: tr * 2)),
@@ -639,6 +971,40 @@ struct BubbleCanvasView: View {
                 )
             }
 
+            // 10.5. Glowing energy orbs curving into the Beam charge meter
+            let actualBeamTarget = beamScreenPos(layout: layout)
+            for orb in appState.energyOrbs {
+                let t = min(1.0, max(0.0, orb.age / orb.duration))
+                let eased = t * t * (3.0 - 2.0 * t)
+                let startPt = layout.toScreenPoint(orb.startPoint, cameraTopRow: orb.isStartViewportSpace ? 0.0 : camTop)
+                let endPt = actualBeamTarget
+                let ctrl = CGPoint(
+                    x: (startPt.x + endPt.x) * 0.5 + CGFloat(orb.arcBias) * layout.scale * 3.4,
+                    y: min(startPt.y, endPt.y) - layout.scale * 2.4
+                )
+                let pos = quadBezier(p0: startPt, p1: ctrl, p2: endPt, t: CGFloat(eased))
+                if !reduceMotion {
+                    for step in 1...3 {
+                        let trailT = max(0.0, CGFloat(eased) - CGFloat(step) * 0.07)
+                        let tp = quadBezier(p0: startPt, p1: ctrl, p2: endPt, t: trailT)
+                        let tr = max(2.0, screenRadius * (0.36 - CGFloat(step) * 0.07))
+                        layer.fill(
+                            Path(ellipseIn: CGRect(x: tp.x - tr, y: tp.y - tr, width: tr * 2, height: tr * 2)),
+                            with: .color(orb.color.opacity(0.46 - Double(step) * 0.10))
+                        )
+                    }
+                }
+                let orbR = max(3.2, screenRadius * 0.42)
+                layer.fill(
+                    Path(ellipseIn: CGRect(x: pos.x - orbR * 1.45, y: pos.y - orbR * 1.45, width: orbR * 2.9, height: orbR * 2.9)),
+                    with: .color(orb.color.opacity(0.42))
+                )
+                layer.fill(
+                    Path(ellipseIn: CGRect(x: pos.x - orbR, y: pos.y - orbR, width: orbR * 2, height: orbR * 2)),
+                    with: .color(.white.opacity(0.95))
+                )
+            }
+
             // 11. Live animated Animal Companion beside the launcher (when no PNG override is bundled)
             if ArtAssets.image(named: appState.activeCompanion.assetName) == nil {
                 let companionPos = companionScreenPos(layout: layout)
@@ -655,7 +1021,7 @@ struct BubbleCanvasView: View {
                 )
             }
 
-            // 12. Launcher cradle + Combo Charge Ring (#5)
+            // 12. Launcher cradle + Beam Charge Ring (#5)
             drawLauncher(in: &layer, engine: engine, layout: layout, screenRadius: screenRadius, dark: dark, time: animTime)
 
             // 13. Victory celebration confetti rain (#11)
@@ -671,14 +1037,48 @@ struct BubbleCanvasView: View {
                 }
             }
 
-            // 14. Floating score callouts
+            // 14. Floating score callouts & bonus banners
             for callout in appState.scoreCallouts {
-                let pt = layout.toScreenPoint(callout.position)
+                let pt = layout.toScreenPoint(callout.position, cameraTopRow: callout.isViewportSpace ? 0.0 : camTop)
                 let alpha = max(0, 1.0 - (callout.age / callout.duration))
+                let fontSize = callout.isBanner
+                    ? max(13, layout.scale * 0.98)
+                    : max(11, layout.scale * 0.78)
                 let text = Text(callout.text)
-                    .font(.system(size: max(12, layout.scale * 0.85), weight: .bold, design: .rounded))
+                    .font(.system(size: fontSize, weight: .heavy, design: .rounded))
                     .foregroundColor(callout.accent.opacity(alpha))
+                if callout.isBanner {
+                    let shadow = Text(callout.text)
+                        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+                        .foregroundColor((dark ? Color.black : Color.white).opacity(alpha * 0.75))
+                    layer.draw(shadow, at: CGPoint(x: pt.x + 1.0, y: pt.y + 1.2), anchor: .center)
+                }
                 layer.draw(text, at: pt, anchor: .center)
+            }
+
+            // 15. Bold Combo Banners
+            for banner in appState.comboBanners {
+                let p = banner.age / banner.duration
+                let alpha = max(0, 1.0 - p)
+                let popScale: CGFloat = reduceMotion ? 1.0 : CGFloat(min(1.08, 0.75 + banner.age * 3.5))
+                let pt = layout.toScreenPoint(banner.position)
+                let bannerText = "COMBO x\(banner.comboCount)! \(banner.multiplierText)"
+                let label = Text(bannerText)
+                    .font(.system(size: max(14, layout.scale * 1.05) * popScale, weight: .black, design: .rounded))
+                    .foregroundColor(Color.white.opacity(alpha))
+                let pillW = max(130, layout.scale * 8.8) * popScale
+                let pillH = max(24, layout.scale * 1.55) * popScale
+                let pillRect = CGRect(x: pt.x - pillW * 0.5, y: pt.y - pillH * 0.5, width: pillW, height: pillH)
+                layer.fill(
+                    Capsule().path(in: pillRect),
+                    with: .color(Color(red: 0.94, green: 0.44, blue: 0.08).opacity(alpha * 0.88))
+                )
+                layer.stroke(
+                    Capsule().path(in: pillRect),
+                    with: .color(Color.white.opacity(alpha * 0.85)),
+                    lineWidth: 1.5
+                )
+                layer.draw(label, at: pt, anchor: .center)
             }
 
             if appState.isDragCancelled {
@@ -816,15 +1216,21 @@ struct BubbleCanvasView: View {
             let displayBucketVal = (i == 2 && appState.engine.companionTrait == .wideCenterBucket)
                 ? Int((Double(HexGrid.bucketValues[i]) * 1.25).rounded())
                 : HexGrid.bucketValues[i]
+            let bucketInk: Color = dark
+                ? Color.white.opacity(flashIntensity > 0.2 ? 1.0 : (increaseContrast ? 0.98 : 0.92))
+                : Color(red: 0.14, green: 0.11, blue: 0.08).opacity(flashIntensity > 0.2 ? 1.0 : (increaseContrast ? 0.98 : 0.90))
             let label = Text("\(displayBucketVal)")
-                .font(.system(size: max(10, min(13, layout.scale * 0.72)), weight: .bold, design: .rounded))
-                .foregroundColor(
-                    flashIntensity > 0.2
-                        ? (dark ? .white : .black)
-                        : baseColors[i].opacity(dark ? 0.96 : 0.92)
-                )
-            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY + 0.5), anchor: .center)
+                .font(.system(size: max(11, min(14, layout.scale * 0.78)), weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundColor(bucketInk)
+            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY + 1.5), anchor: .center)
         }
+    }
+
+    private func quadBezier(p0: CGPoint, p1: CGPoint, p2: CGPoint, t: CGFloat) -> CGPoint {
+        let u = 1.0 - t
+        let x = u * u * p0.x + 2.0 * u * t * p1.x + t * t * p2.x
+        let y = u * u * p0.y + 2.0 * u * t * p1.y + t * t * p2.y
+        return CGPoint(x: x, y: y)
     }
 
     private func drawAimGuide(
@@ -833,17 +1239,62 @@ struct BubbleCanvasView: View {
         engine: GameEngine,
         layout: BoardLayout,
         screenRadius: CGFloat,
+        cameraTopRow: Double,
         dark: Bool,
         time: Double
     ) {
         guard guide.points.count >= 2 else { return }
+
+        if let booster = engine.equippedBooster {
+            let originPt = layout.toScreenPoint(guide.points[0], cameraTopRow: cameraTopRow)
+            let endPt = layout.toScreenPoint(guide.beamEndpoint ?? guide.points[1], cameraTopRow: cameraTopRow)
+            let isSuper = (booster == .superBeam)
+            let primary = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
+            let secondary = isSuper ? BubblePalette.beamCyan : Color.white
+            let hitRadius = isSuper ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius
+            let beamBandWidth = CGFloat(hitRadius) * layout.scale * 2.0
+            let pulse = reduceMotion ? 0.90 : (0.72 + 0.28 * sin(time * 9.0))
+
+            var laser = Path()
+            laser.move(to: originPt)
+            laser.addLine(to: endPt)
+
+            context.stroke(
+                laser,
+                with: .color(primary.opacity(0.16 * pulse)),
+                style: StrokeStyle(lineWidth: beamBandWidth, lineCap: .round)
+            )
+            context.stroke(
+                laser,
+                with: .color(primary.opacity(0.68 * pulse)),
+                style: StrokeStyle(lineWidth: max(6.0, layout.scale * (isSuper ? 0.65 : 0.42)), lineCap: .round)
+            )
+            context.stroke(
+                laser,
+                with: .color(secondary.opacity(0.95)),
+                style: StrokeStyle(lineWidth: max(2.2, layout.scale * 0.16), lineCap: .round)
+            )
+
+            let capR = max(5.0, screenRadius * (isSuper ? 0.95 : 0.70) * CGFloat(pulse))
+            context.fill(
+                Path(ellipseIn: CGRect(x: endPt.x - capR, y: endPt.y - capR, width: capR * 2, height: capR * 2)),
+                with: .radialGradient(
+                    Gradient(colors: [secondary.opacity(0.95), primary.opacity(0.50), .clear]),
+                    center: endPt,
+                    startRadius: 1.0,
+                    endRadius: capR
+                )
+            )
+            return
+        }
+
         let tint = BubblePalette.accentColor(for: engine.currentBubble)
         let dotSpacing: CGFloat = max(8, layout.scale * 0.65)
         var traveled: CGFloat = 0
 
         for segIndex in 0..<(guide.points.count - 1) {
-            let a = layout.toScreenPoint(guide.points[segIndex])
-            let b = layout.toScreenPoint(guide.points[segIndex + 1])
+            let a = layout.toScreenPoint(guide.points[segIndex], cameraTopRow: cameraTopRow)
+            let b = layout.toScreenPoint(guide.points[segIndex + 1], cameraTopRow: cameraTopRow)
             let dx = b.x - a.x
             let dy = b.y - a.y
             let length = hypot(dx, dy)
@@ -875,7 +1326,7 @@ struct BubbleCanvasView: View {
 
         // Predicted landing hex ghost cell
         if let snapCoord = guide.predictedSnapCoord {
-            let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord))
+            let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord), cameraTopRow: cameraTopRow)
             let willMatch = !guide.predictedMatchCoords.isEmpty
             let pulse = reduceMotion ? 1.0 : (0.94 + 0.06 * sin(time * 7.0))
             let ghostR = screenRadius * 0.94 * CGFloat(willMatch ? pulse : 1.0)
@@ -902,6 +1353,14 @@ struct BubbleCanvasView: View {
         time: Double
     ) {
         let origin = layout.toScreenPoint(HexGrid.launcherOrigin)
+        let equippedBooster = engine.equippedBooster
+        let boosterColor: Color? = {
+            switch equippedBooster {
+            case .beam: return BubblePalette.beamCyan
+            case .superBeam: return BubblePalette.superBeamGold
+            case nil: return nil
+            }
+        }()
 
         let pointerDist = screenRadius * 1.72
         let angle = engine.aimAngleRadians
@@ -920,7 +1379,8 @@ struct BubbleCanvasView: View {
         arrow.addLine(to: CGPoint(x: baseCenter.x + perpX * screenRadius * 0.34, y: baseCenter.y + perpY * screenRadius * 0.34))
         arrow.addLine(to: CGPoint(x: baseCenter.x - perpX * screenRadius * 0.34, y: baseCenter.y - perpY * screenRadius * 0.34))
         arrow.closeSubpath()
-        context.fill(arrow, with: .color(BubblePalette.accentColor(for: engine.currentBubble).opacity(0.92)))
+        let pointerColor = boosterColor ?? BubblePalette.accentColor(for: engine.currentBubble)
+        context.fill(arrow, with: .color(pointerColor.opacity(0.94)))
 
         let cradleR = screenRadius * 1.36
         let cradleRect = CGRect(x: origin.x - cradleR, y: origin.y - cradleR, width: cradleR * 2, height: cradleR * 2)
@@ -930,28 +1390,44 @@ struct BubbleCanvasView: View {
         )
         context.stroke(
             Path(ellipseIn: cradleRect),
-            with: .color(dark ? Color.white.opacity(increaseContrast ? 0.55 : 0.24) : Color.black.opacity(increaseContrast ? 0.45 : 0.16)),
-            lineWidth: increaseContrast ? 2.0 : 1.5
+            with: .color(
+                boosterColor?.opacity(0.90)
+                    ?? (dark ? Color.white.opacity(increaseContrast ? 0.55 : 0.24) : Color.black.opacity(increaseContrast ? 0.45 : 0.16))
+            ),
+            lineWidth: boosterColor != nil ? 2.4 : (increaseContrast ? 2.0 : 1.5)
         )
 
-        let chargeFraction = Double(engine.comboCharge) / Double(max(1, engine.fireballChargeThreshold))
+        let chargeFraction = Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold))
         if chargeFraction > 0 || engine.currentBubble == .fireball {
-            let fillFrac = engine.currentBubble == .fireball ? 1.0 : chargeFraction
+            let fillFrac = engine.currentBubble == .fireball ? 1.0 : min(1.0, chargeFraction)
             var arc = Path()
             let start = Angle.degrees(-90)
             let end = Angle.degrees(-90 + 360.0 * fillFrac)
             arc.addArc(center: origin, radius: cradleR + 2.5, startAngle: start, endAngle: end, clockwise: false)
-            let glow = (engine.fireballReady || engine.currentBubble == .fireball)
+            let glow = (engine.beamReady || engine.currentBubble == .fireball)
                 ? (reduceMotion ? 0.95 : (0.70 + 0.30 * sin(time * 10.0)))
                 : 0.90
             context.stroke(
                 arc,
-                with: .color(Color.orange.opacity(glow)),
+                with: .color((boosterColor ?? BubblePalette.beamCyan).opacity(glow)),
                 style: StrokeStyle(lineWidth: max(2.5, screenRadius * 0.18), lineCap: .round)
             )
         }
 
         if engine.status == .ready {
+            if let boosterColor {
+                let corePulse = reduceMotion ? 1.0 : (0.88 + 0.12 * sin(time * 12.0))
+                let auraR = screenRadius * 1.35 * CGFloat(corePulse)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: origin.x - auraR, y: origin.y - auraR, width: auraR * 2, height: auraR * 2)),
+                    with: .radialGradient(
+                        Gradient(colors: [boosterColor.opacity(0.65), boosterColor.opacity(0.18), .clear]),
+                        center: origin,
+                        startRadius: screenRadius * 0.35,
+                        endRadius: auraR
+                    )
+                )
+            }
             BubblePalette.drawBubble(
                 in: &context,
                 kind: engine.currentBubble,
@@ -962,6 +1438,14 @@ struct BubbleCanvasView: View {
                 increaseContrast: increaseContrast,
                 dark: dark
             )
+            if let boosterColor {
+                let ringR = screenRadius * 1.04
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: origin.x - ringR, y: origin.y - ringR, width: ringR * 2, height: ringR * 2)),
+                    with: .color(boosterColor.opacity(0.95)),
+                    lineWidth: max(2.0, screenRadius * 0.18)
+                )
+            }
         }
     }
 }
@@ -1023,15 +1507,15 @@ private struct BoardLayout {
         )
     }
 
-    func toScreenPoint(_ point: Point2D) -> CGPoint {
+    func toScreenPoint(_ point: Point2D, cameraTopRow: Double = 0.0) -> CGPoint {
         CGPoint(
             x: boardRect.minX + CGFloat(point.x) * scale,
-            y: boardRect.minY + CGFloat(point.y) * scale
+            y: boardRect.minY + CGFloat(point.y - cameraTopRow * HexGrid.rowHeight) * scale
         )
     }
 
-    func toScreenY(_ boardY: Double) -> CGFloat {
-        boardRect.minY + CGFloat(boardY) * scale
+    func toScreenY(_ boardY: Double, cameraTopRow: Double = 0.0) -> CGFloat {
+        boardRect.minY + CGFloat(boardY - cameraTopRow * HexGrid.rowHeight) * scale
     }
 
     func toBoardPoint(_ screenPoint: CGPoint) -> Point2D {

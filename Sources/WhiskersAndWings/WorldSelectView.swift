@@ -22,7 +22,8 @@ struct WorldSelectView: View {
                         .font(.headline)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text("Worlds & Stages")
                     .font(.headline)
@@ -169,11 +170,14 @@ struct WorldSelectView: View {
                         Image(systemName: "book.fill")
                             .font(.caption2)
                             .foregroundStyle(textAccent)
+                            .accessibilityHidden(true)
                     }
-                    if stage.layout.values.contains(.stone) {
-                        Image(systemName: "shield.fill")
+                    let mechanics = stageMechanics(for: stage)
+                    ForEach(mechanics, id: \.icon) { item in
+                        Image(systemName: item.icon)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -188,11 +192,40 @@ struct WorldSelectView: View {
                     .stroke(unlocked ? accent.opacity(colorSchemeContrast == .increased ? 0.72 : 0.30) : Color.clear, lineWidth: colorSchemeContrast == .increased ? 1.5 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SanctuaryInteractiveButtonStyle())
         .disabled(!unlocked)
-        .accessibilityLabel(
-            "Stage \(stage.id): \(stage.name), \(unlocked ? "\(record?.stars ?? 0) stars" : "locked")\(factDiscovered ? ", field note discovered" : "")"
-        )
+        .accessibilityLabel(stageAccessibilityLabel(stage: stage, unlocked: unlocked, record: record, factDiscovered: factDiscovered))
+    }
+
+    private func stageMechanics(for stage: StageDefinition) -> [(icon: String, name: String)] {
+        var result: [(String, String)] = []
+        let vals = stage.layout.values
+        if vals.contains(.stone) { result.append(("shield.fill", "Stone")) }
+        if vals.contains(where: { if case .ice = $0 { return true }; return false }) { result.append(("snowflake", "Ice")) }
+        if vals.contains(.lightning) { result.append(("bolt.fill", "Lightning")) }
+        if vals.contains(where: { if case .chameleon = $0 { return true }; return false }) { result.append(("circle.lefthalf.filled", "Chameleon")) }
+        return result
+    }
+
+    private func stageAccessibilityLabel(
+        stage: StageDefinition,
+        unlocked: Bool,
+        record: StageRecord?,
+        factDiscovered: Bool
+    ) -> String {
+        var parts = ["Stage \(stage.id): \(stage.name)"]
+        if stage.objective != .clearAll {
+            parts.append(stage.objective.badgeTitle)
+        }
+        let mechNames = stageMechanics(for: stage).map(\.name)
+        if !mechNames.isEmpty {
+            parts.append("features " + mechNames.joined(separator: ", "))
+        }
+        parts.append(unlocked ? "\(record?.stars ?? 0) stars" : "locked")
+        if factDiscovered {
+            parts.append("field note discovered")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func objectiveIcon(for objective: StageObjective) -> String {

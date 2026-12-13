@@ -30,7 +30,7 @@
 
 ---
 
-**Whiskers & Wings** is a native Swift / SwiftUI classic Bubble Shooter for iPhone, iPad, and Mac — set across three *Wingspan*-inspired animal sanctuary worlds (**Red Panda Grove**, **Sunlit Cat Loft**, and **Songbird Canopy**) with companions **Rusty**, **Mochi**, and **Pip**, a 30-fact naturalist **Field Guide**, procedural real-time-safe C11 audio, and inclusive Apple Accessibility support.
+**Whiskers & Wings** is a native Swift / SwiftUI classic Bubble Shooter for iPhone, iPad, and Mac — set across three *Wingspan*-inspired animal sanctuary worlds (**Red Panda Grove**, **Sunlit Cat Loft**, and **Songbird Canopy**) with **18 collectible companions** led by **Rusty**, **Mochi**, and **Pip**, an interactive **My Sanctuary** diorama, an **84-fact naturalist Field Guide**, procedural real-time-safe C11 audio, and inclusive Apple Accessibility support.
 
 ## Three Animal Sanctuaries
 
@@ -38,14 +38,14 @@
 | :--- | :--- | :--- | :--- |
 | **Red Panda Grove** | **Rusty** (*Ailurus fulgens*) | Stages 1–10 | Misty bamboo arcs, direct matches, 1-wall bank shots, and hanging drops |
 | **Sunlit Cat Loft** | **Mochi** (*Felis catus*) | Stages 11–20 | Sunlit conservatory beams, Stone blockers, Frosted Ice, Lightning rows, Rainbow & Bomb bubbles |
-| **Songbird Canopy** | **Pip** (*Passeriformes*) | Stages 21–30 | Cherry-blossom boughs, Stone vaults, Chameleon color-shifting tiles, and tight bank corridors |
+| **Songbird Canopy** | **Pip** (*Sialia sialis*) | Stages 21–30 | Cherry-blossom boughs, Stone vaults, Chameleon color-shifting tiles, and tight bank corridors |
 
 ## Highlights
 
-- **30 Handcrafted Stages + Daily & Endless Modes:** Tall 11×23 alternating hex grid with 1-wall-bounce aim guide, combo-charged piercing Fireball, floor scoring buckets (`50 · 100 · 250 · 100 · 50`), offline deterministic Daily Challenge with streak tracking, and seeded Endless Arcade.
-- **30-Fact Naturalist Field Guide:** Clearing each stage unlocks a verified specimen note for Red Pandas, Cats, or Songbirds — complete with scientific binomials — browsable anytime in the Field Guide.
-- **Real-Time-Safe Procedural Audio:** Pure C11 synthesizer (`Sources/WhiskersAudioDSP`) generating 14 sound effects plus an optional whisper-soft world-tuned Ambient Sanctuary Pad with zero bundled audio files and lock-free atomic audio rendering.
-- **Inclusive Apple Accessibility:** VoiceOver adjustable aiming and announcements, automatic Reduce Motion, Differentiate Without Color (geometric bubble symbols), Increase Contrast outlines, Dynamic Type resilience up to `.accessibility3`, 44×44pt hit targets, and full macOS keyboard play (`←`/`→`, `Shift+←`/`→` 1° fine aim, `↑`/`Return`, `Space`, `F`, `P`, `R`).
+- **30 Handcrafted Tall Scrolling Stages + Daily & Endless Modes:** Crisp 11×15 visible alternating hex viewport over 18–24 row tall scrolling stages (20-row Daily Challenge, 8-row Endless start) with 1-wall-bounce aim guide, bubble-charged piercing Column Beam (with Cancel), 3-win-streak Super Beam, lively bouncing drops into five foraging baskets (`50 · 100 · 250 · 100 · 50`), Firefly Lantern rescues, and calm Zen shot-limit puzzles.
+- **My Sanctuary & 84-Fact Naturalist Field Guide:** Welcome 18 collectible wildlife companions via skill milestones and unlock 84 verified naturalist notes (30 stage notes + 54 species cards) with scientific binomials.
+- **Real-Time-Safe Procedural Audio:** Pure C11 synthesizer (`Sources/WhiskersAudioDSP`) generating 18 sound effects (including Beam, Super Beam, Beam Ready, and species vocalizations) plus an optional whisper-soft world-tuned Ambient Sanctuary Pad with zero bundled audio files and lock-free atomic rendering.
+- **Inclusive Apple Accessibility:** VoiceOver adjustable aiming, armed-beam & hidden-row summaries, automatic Reduce Motion, Differentiate Without Color (botanical bubble emblems including Chameleon upcoming-color pips), Increase Contrast outlines, Dynamic Type resilience up to `.accessibility3`, 44×44pt hit targets, and full macOS keyboard play (`←`/`→`, `Shift+←`/`→` 1° fine aim, `↑`/`Return`, `Space`, `B`/`S`/`F` beams, `C`/`Esc` cancel/pause, `P`, `R`).
 - **Private & Offline:** Zero accounts, zero analytics, zero ads, and zero network requests.
 
 ---

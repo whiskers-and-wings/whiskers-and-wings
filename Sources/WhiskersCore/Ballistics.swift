@@ -8,7 +8,7 @@ public enum Ballistics {
     public static let maxAngleDegrees: Double = 170.0
     public static let minAngleRadians: Double = minAngleDegrees * .pi / 180.0
     public static let maxAngleRadians: Double = maxAngleDegrees * .pi / 180.0
-    public static let launchSpeed: Double = 62.0
+    public static let launchSpeed: Double = 82.0
 
     /// Slightly narrower than visual diameter so tight corridor bank shots thread cleanly.
     public static let collisionDiameter: Double = HexGrid.bubbleDiameter * 0.88
@@ -16,6 +16,21 @@ public enum Ballistics {
     /// Slightly wider burn corridor for piercing Fireball shots.
     public static let fireballDiameter: Double = HexGrid.bubbleDiameter * 0.98
     public static let fireballDistanceSquared: Double = fireballDiameter * fireballDiameter
+    /// Column beam hit radius (~1-2 bubbles wide) and Super Beam hit radius (~3 bubbles wide).
+    public static let beamHitRadius: Double = 1.35
+    public static let superBeamHitRadius: Double = 2.75
+
+    public struct BeamTrace: Equatable, Sendable {
+        public let origin: Point2D
+        public let endpoint: Point2D
+        public let hitCoords: [HexCoord]
+
+        public init(origin: Point2D, endpoint: Point2D, hitCoords: [HexCoord]) {
+            self.origin = origin
+            self.endpoint = endpoint
+            self.hitCoords = hitCoords
+        }
+    }
 
     private enum SegmentImpact {
         case bubble(distance: Double, point: Point2D)
@@ -134,6 +149,70 @@ public enum Ballistics {
         }
     }
 
+    /// Traces a straight piercing Column Beam or Super Beam ray from `origin` along `angleRadians`.
+    /// Stops at the earliest intersection with the left wall (`0`), right wall (`boardWidth`), or visible top edge.
+    public static func computeBeamTrace(
+        grid: HexGrid,
+        origin: Point2D,
+        angleRadians: Double,
+        hitRadius: Double,
+        cameraTopRow: Double = 0.0
+    ) -> BeamTrace {
+        let clampedAngle = clampAngle(radians: angleRadians)
+        let dirX = cos(clampedAngle)
+        let dirY = -sin(clampedAngle)
+        let topY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight)
+
+        let tTop: Double
+        if origin.y <= topY {
+            tTop = 0.0
+        } else if dirY < -1e-12 {
+            tTop = max(0.0, (topY - origin.y) / dirY)
+        } else {
+            tTop = .infinity
+        }
+
+        let tLeft: Double = dirX < -1e-12 ? (origin.x <= 0.0 ? 0.0 : (0.0 - origin.x) / dirX) : .infinity
+        let tRight: Double = dirX > 1e-12 ? (origin.x >= HexGrid.boardWidth ? 0.0 : (HexGrid.boardWidth - origin.x) / dirX) : .infinity
+
+        let tEnd = min(tTop, min(tLeft, tRight))
+        let endX = tEnd.isFinite ? max(0.0, min(HexGrid.boardWidth, origin.x + dirX * tEnd)) : origin.x
+        let endY = tEnd.isFinite ? max(topY, origin.y + dirY * tEnd) : topY
+        let endpoint = Point2D(x: endX, y: endY)
+
+        let segX = endpoint.x - origin.x
+        let segY = endpoint.y - origin.y
+        let segLenSq = segX * segX + segY * segY
+        let hitRadiusSq = hitRadius * hitRadius
+        let minCenterY = topY - HexGrid.bubbleRadius * 0.5
+
+        var hits: [HexCoord] = []
+        for coord in grid.cells.keys {
+            let center = grid.center(for: coord)
+            guard center.y >= minCenterY else { continue }
+            let t: Double
+            if segLenSq > 1e-12 {
+                t = max(0.0, min(1.0, ((center.x - origin.x) * segX + (center.y - origin.y) * segY) / segLenSq))
+            } else {
+                t = 0.0
+            }
+            let closestX = origin.x + t * segX
+            let closestY = origin.y + t * segY
+            let dx = center.x - closestX
+            let dy = center.y - closestY
+            if dx * dx + dy * dy <= hitRadiusSq {
+                hits.append(coord)
+            }
+        }
+
+        hits.sort {
+            if $0.row != $1.row { return $0.row > $1.row }
+            return $0.col < $1.col
+        }
+
+        return BeamTrace(origin: origin, endpoint: endpoint, hitCoords: hits)
+    }
+
     /// Traces the projectile path from `origin` with up to `maxBounces` wall reflections,
     /// stopping on the first bubble hit (unless `piercing == true`), ceiling hit, or exceeding `maxBounces`.
     /// When `bubbleKind` is provided for a non-piercing shot, predicts the exact landing hex cell
@@ -144,7 +223,8 @@ public enum Ballistics {
         angleRadians: Double,
         maxBounces: Int = 1,
         piercing: Bool = false,
-        bubbleKind: BubbleKind? = nil
+        bubbleKind: BubbleKind? = nil,
+        cameraTopRow: Double = 0.0
     ) -> AimGuide {
         let vel = velocity(forAngleRadians: angleRadians)
         let speed = hypot(vel.dx, vel.dy)
@@ -156,7 +236,8 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
+        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
+        let minSnapRow = max(0, Int(floor(cameraTopRow)) - grid.ceilingDropOffset)
         let centers = piercing ? [] : grid.cells.keys.map { grid.center(for: $0) }
 
         func finish(hitPoint: Point2D?, hitBoardOrCeiling: Bool) -> AimGuide {
@@ -166,7 +247,7 @@ public enum Ballistics {
             guard !piercing, hitBoardOrCeiling, let kind = bubbleKind, let terminal = points.last else {
                 return AimGuide(points: points, bounced: bounces > 0)
             }
-            let snapCoord = grid.nearestEmptyCoord(to: terminal)
+            let snapCoord = grid.nearestEmptyCoord(to: terminal, minRow: minSnapRow)
             var matched = Set<HexCoord>()
             if let snapCoord {
                 var previewGrid = grid
@@ -236,7 +317,8 @@ public enum Ballistics {
     public static func stepProjectile(
         _ projectile: inout ActiveProjectile,
         grid: HexGrid,
-        dt: Double
+        dt: Double,
+        cameraTopRow: Double = 0.0
     ) -> Bool {
         projectile.bouncedOnLastStep = false
         projectile.newlyPiercedThisStep = []
@@ -259,7 +341,7 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
+        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
         let centers = grid.cells.keys.map { grid.center(for: $0) }
 
         var remainingDistance = speed * dt
@@ -334,7 +416,8 @@ public enum Ballistics {
     public static func stepFireball(
         _ projectile: inout ActiveProjectile,
         grid: HexGrid,
-        dt: Double
+        dt: Double,
+        cameraTopRow: Double = 0.0
     ) -> (hitCoords: [HexCoord], reachedCeiling: Bool) {
         projectile.bouncedOnLastStep = false
         guard dt > 0 else { return ([], false) }
@@ -356,7 +439,7 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
+        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
 
         var hitSet = Set<HexCoord>()
         let cellEntries: [(coord: HexCoord, center: Point2D)] = grid.cells.keys.map { ($0, grid.center(for: $0)) }

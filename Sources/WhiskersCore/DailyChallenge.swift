@@ -41,7 +41,7 @@ public enum DailyChallenge {
         return hash == 0 ? 1 : hash
     }
 
-    /// Generates a deterministic, symmetrical, 100% ceiling-anchored 11-row stage for `dateKey`.
+    /// Generates a deterministic, symmetrical, 100% ceiling-anchored 20-row stage for `dateKey`.
     public static func stage(forDateKey dateKey: String) -> StageDefinition {
         let stageSeed = seed(forDateKey: dateKey)
         var rng = DeterministicRNG(seed: stageSeed)
@@ -49,13 +49,13 @@ public enum DailyChallenge {
         let worldIndex = rng.nextInt(upperBound: WorldTheme.allCases.count)
         let world = WorldTheme(rawValue: worldIndex) ?? .redPandaGrove
         let palette: [BubbleColor] = [.red, .blue, .green, .yellow, .purple]
-        let rowCount = 11 // rows 0...10 -> 12 open rows below above dangerRow = 23
+        let rowCount = 20 // rows 0...19 -> starts scrolled down with upper rows hidden off-screen
 
         var grid = HexGrid(parityOffset: 0)
-        // Symmetrical sculpted silhouette: wider near top, tapered at bottom, guaranteed row-0 anchor.
+        // Symmetrical sculpted silhouette: wider near top, gently tapered at bottom, guaranteed row-0 anchor.
         for row in 0..<rowCount {
             let cols = grid.columnCount(forRow: row)
-            let trim = max(0, (row - 5) / 2)
+            let trim = row < 8 ? 0 : min(3, 1 + (row - 8) / 4)
             let leftCol = trim
             let rightCol = cols - 1 - trim
             var rowColors: [BubbleColor] = Array(repeating: .red, count: cols)
@@ -74,11 +74,11 @@ public enum DailyChallenge {
 
             for col in leftCol...rightCol {
                 let kind: BubbleKind
-                if row == 4 && (col == 2 || col == cols - 3) {
+                if (row == 4 || row == 13) && (col == leftCol + 2 || col == rightCol - 2) {
                     kind = .stone
-                } else if row == 5 && col == cols / 2 {
+                } else if (row == 5 || row == 14) && col == cols / 2 {
                     kind = .lightning
-                } else if row == 7 && (col == leftCol + 1 || col == rightCol - 1) {
+                } else if (row == 7 || row == 16) && (col == leftCol + 1 || col == rightCol - 1) {
                     kind = .ice(rowColors[col])
                 } else {
                     kind = .color(rowColors[col])
@@ -100,7 +100,7 @@ public enum DailyChallenge {
             shotsPerCeilingDrop: 8,
             allowSpecials: true,
             specialProbability: 0.10,
-            parShots: 24,
+            parShots: 36,
             initialParity: 0,
             layout: grid.cells,
             palette: palette

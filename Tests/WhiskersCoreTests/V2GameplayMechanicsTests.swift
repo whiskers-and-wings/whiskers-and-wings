@@ -62,20 +62,24 @@ final class V2GameplayMechanicsTests: XCTestCase {
         XCTAssertEqual(grid.bubble(at: coord), .chameleon(.red, .blue))
     }
 
-    func testComboChargeActivatesPiercingFireball() {
+    func testComboChargeEquipsCancelsAndFiresColumnBeam() {
         var engine = GameEngine(stageId: 1, seed: 42)
         XCTAssertEqual(engine.comboCharge, 0)
-        XCTAssertFalse(engine.fireballReady)
-        XCTAssertFalse(engine.activateFireball())
+        XCTAssertFalse(engine.beamReady)
+        XCTAssertFalse(engine.equipBeam())
+        XCTAssertNil(engine.equippedBooster)
 
-        // Manually charge to threshold and activate
-        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
-        XCTAssertTrue(engine.fireballReady)
-        XCTAssertTrue(engine.activateFireball())
-        XCTAssertEqual(engine.currentBubble, .fireball)
-        XCTAssertFalse(engine.fireballReady)
+        // Manually charge to 18-bubble threshold and equip/cancel cleanly
+        engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+        XCTAssertTrue(engine.beamReady)
+        XCTAssertTrue(engine.equipBeam())
+        XCTAssertEqual(engine.equippedBooster, .beam)
+        XCTAssertTrue(engine.cancelBooster())
+        XCTAssertNil(engine.equippedBooster)
+        XCTAssertEqual(engine.comboCharge, GameEngine.beamChargeThreshold, "Cancelling Beam must preserve charge")
 
-        // Firing Fireball straight up pierces through multiple rows all the way to the ceiling!
+        // Re-equip and fire straight up through the column!
+        XCTAssertTrue(engine.equipBeam())
         engine.setAimAngle(.pi * 0.5)
         XCTAssertTrue(engine.fire())
         var resolution: ShotResolution?
@@ -86,17 +90,20 @@ final class V2GameplayMechanicsTests: XCTestCase {
             }
         }
         XCTAssertNotNil(resolution)
-        XCTAssertTrue(resolution!.fireballPierced)
-        XCTAssertFalse(resolution!.didSnap, "Fireball pierces through to ceiling and never snaps onto the grid")
-        XCTAssertGreaterThanOrEqual(resolution!.popped.count, 5, "Fireball should pierce through multiple rows")
+        XCTAssertEqual(resolution!.beamKindFired, .beam)
+        XCTAssertNotNil(resolution!.beamOrigin)
+        XCTAssertNotNil(resolution!.beamEndpoint)
+        XCTAssertFalse(resolution!.didSnap, "Column Beam clears a column and never snaps onto the grid")
+        XCTAssertGreaterThanOrEqual(resolution!.popped.count, 4, "Column Beam should break through multiple rows")
+        XCTAssertEqual(engine.comboCharge, 0, "Firing Beam consumes the charge meter")
     }
 
-    func testFireballActivationPreservesHeldBombInQueue() {
+    func testBeamEquipCancelAndFirePreservesHeldBombInQueue() {
         let stage = StageDefinition(
             id: 25,
             world: .songbirdCanopy,
             stageInWorld: 5,
-            name: "Fireball Queue Preservation",
+            name: "Beam Queue Preservation",
             shotsPerCeilingDrop: 10,
             allowSpecials: true,
             specialProbability: 0.14,
@@ -112,13 +119,23 @@ final class V2GameplayMechanicsTests: XCTestCase {
         )
         var engine = GameEngine(customStage: stage, seed: 11, initialBubble: .bomb)
         let originalNext = engine.nextBubble
+        let originalUpcoming = engine.upcomingBubble
 
-        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
-        XCTAssertTrue(engine.activateFireball())
-        XCTAssertEqual(engine.currentBubble, .fireball)
-        XCTAssertEqual(engine.nextBubble, .bomb, "Held Bomb must be pushed into nextBubble instead of discarded")
-        XCTAssertEqual(engine.upcomingBubble, originalNext, "Previous nextBubble must shift into upcomingBubble")
+        engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+        XCTAssertTrue(engine.equipBeam())
+        XCTAssertEqual(engine.equippedBooster, .beam)
+        XCTAssertEqual(engine.currentBubble, .bomb, "Equipping Beam must leave held Bomb untouched")
+        XCTAssertEqual(engine.nextBubble, originalNext)
+        XCTAssertEqual(engine.upcomingBubble, originalUpcoming)
+        XCTAssertFalse(engine.swapBubbles(), "Swap is disabled while a Beam is equipped")
 
+        XCTAssertTrue(engine.cancelBooster())
+        XCTAssertNil(engine.equippedBooster)
+        XCTAssertEqual(engine.currentBubble, .bomb)
+        XCTAssertEqual(engine.nextBubble, originalNext)
+        XCTAssertEqual(engine.upcomingBubble, originalUpcoming)
+
+        XCTAssertTrue(engine.equipBeam())
         engine.setAimAngle(.pi * 0.5)
         XCTAssertTrue(engine.fire())
         var resolution: ShotResolution?
@@ -129,10 +146,11 @@ final class V2GameplayMechanicsTests: XCTestCase {
             }
         }
         XCTAssertNotNil(resolution)
-        XCTAssertTrue(resolution!.fireballPierced)
+        XCTAssertEqual(resolution!.beamKindFired, .beam)
         XCTAssertFalse(resolution!.didSnap)
         XCTAssertEqual(engine.status, .ready)
-        XCTAssertEqual(engine.currentBubble, .bomb, "Held Bomb must return to currentBubble after Fireball resolves")
+        XCTAssertEqual(engine.currentBubble, .bomb, "Held Bomb must remain in currentBubble after Beam resolves")
+        XCTAssertEqual(engine.nextBubble, originalNext)
     }
 
     func testEngineIceCracksOnAdjacentPopAndPopsOnFollowUpShot() {
@@ -252,12 +270,12 @@ final class V2GameplayMechanicsTests: XCTestCase {
         XCTAssertTrue(poppedCoords.contains(HexCoord(row: 1, col: 5)), "Row 1 Ice must be cleared by chained Lightning")
     }
 
-    func testEngineFireballTriggersLightningCascade() {
+    func testEngineBeamTriggersLightningCascadeAndFloatingDrop() {
         let stage = StageDefinition(
             id: 20,
             world: .sunlitCatLoft,
             stageInWorld: 10,
-            name: "Engine Fireball Lightning",
+            name: "Engine Beam Lightning",
             shotsPerCeilingDrop: 10,
             allowSpecials: false,
             specialProbability: 0.0,
@@ -269,13 +287,14 @@ final class V2GameplayMechanicsTests: XCTestCase {
                 HexCoord(row: 1, col: 4): .lightning,
                 HexCoord(row: 2, col: 2): .ice(.purple),
                 HexCoord(row: 2, col: 5): .lightning,
+                HexCoord(row: 3, col: 2): .color(.red),
             ],
             palette: [.red, .blue, .green, .purple],
             objective: .clearAll
         )
         var engine = GameEngine(customStage: stage, seed: 44, initialBubble: .color(.red))
-        engine.debugSetComboCharge(GameEngine.comboChargeThreshold)
-        XCTAssertTrue(engine.activateFireball())
+        engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
+        XCTAssertTrue(engine.equipBeam())
 
         engine.setAimAngle(.pi * 0.5)
         XCTAssertTrue(engine.fire())
@@ -287,11 +306,12 @@ final class V2GameplayMechanicsTests: XCTestCase {
             }
         }
         XCTAssertNotNil(resolution)
-        XCTAssertTrue(resolution!.fireballPierced)
+        XCTAssertEqual(resolution!.beamKindFired, .beam)
         XCTAssertFalse(resolution!.didSnap)
         XCTAssertEqual(resolution!.lightningRows, [1, 2])
         XCTAssertNil(engine.grid.bubble(at: HexCoord(row: 1, col: 1)))
         XCTAssertNil(engine.grid.bubble(at: HexCoord(row: 2, col: 2)))
+        XCTAssertEqual(resolution!.dropped.map(\.coord), [HexCoord(row: 3, col: 2)])
     }
 
     func testDailyChallengeIsDeterministicAndAnchored() {
@@ -305,8 +325,7 @@ final class V2GameplayMechanicsTests: XCTestCase {
         let grid = HexGrid(parityOffset: stageA.initialParity, cells: stageA.layout)
         XCTAssertTrue(grid.floatingCoords().isEmpty, "Daily stage must be 100% ceiling-anchored")
         let maxRow = stageA.layout.keys.map(\.row).max() ?? 0
-        XCTAssertGreaterThanOrEqual(maxRow, 9)
-        XCTAssertLessThanOrEqual(maxRow, 11)
+        XCTAssertEqual(maxRow, 19)
         _ = grid.remainingColors()
     }
 

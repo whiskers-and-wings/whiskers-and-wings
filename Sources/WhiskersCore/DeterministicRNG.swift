@@ -1,10 +1,27 @@
 /// Deterministic pseudo-random generator (SplitMix64 seeding + Xoshiro256++),
 /// keeping replays, level generation, and regression tests reproducible.
-public struct DeterministicRNG: Sendable, Equatable {
+public struct DeterministicRNG: Sendable, Equatable, Codable {
     private var s0: UInt64
     private var s1: UInt64
     private var s2: UInt64
     private var s3: UInt64
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let s0 = try c.decode(UInt64.self, forKey: .s0)
+        let s1 = try c.decode(UInt64.self, forKey: .s1)
+        let s2 = try c.decode(UInt64.self, forKey: .s2)
+        let s3 = try c.decode(UInt64.self, forKey: .s3)
+        guard (s0 | s1 | s2 | s3) != 0 else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "All-zero DeterministicRNG state is invalid")
+            )
+        }
+        self.s0 = s0
+        self.s1 = s1
+        self.s2 = s2
+        self.s3 = s3
+    }
 
     public init(seed: UInt64) {
         var z = seed
