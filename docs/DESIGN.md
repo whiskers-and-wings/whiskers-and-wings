@@ -32,7 +32,7 @@
   - 18 bundled watercolor wildlife specimen portraits (`Resources/Art/companion-*.png`), 3 botanical world backdrops (`Resources/Art/backdrop-*.png`), App Icon (`Resources/AppIcon.icns` & `Assets.xcassets`), and ready-to-publish website + App Store Connect copy (`docs/MARKETING.md`).
 
 ## Build, Signing & Environment Hygiene
-- Single flat Git root; local-only embedded-Dolt Beads (`/.beads/` gitignored, `export.auto: false`, `export.git-add: false`, zero tracked `.beads/*` files).
+- Single flat Git root; plans under `docs/plans/` and open loose ends in gitignored `.agents/FOLLOWUPS.md`.
 - External build root `~/Library/Developer/Projects/WhiskersAndWings/` for all macOS `.app` bundles, SwiftPM intermediates, test scratch, Clang/SwiftPM caches, and Xcode iOS derived data.
 - Declarative `generate_project.py` produces `WhiskersAndWings.xcodeproj` deterministically (gitignored), bundling all 21 `Resources/Art/*.png` illustrations and `Assets.xcassets`.
 - Fail-closed `Tests/check_signing.py` enforces `codesign --verify --strict` and rejects stray `com.apple.FinderInfo` / `com.apple.ResourceFork` extended attributes.
