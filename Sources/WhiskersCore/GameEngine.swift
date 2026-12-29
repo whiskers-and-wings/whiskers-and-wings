@@ -83,10 +83,13 @@ public struct GameEngine: Equatable, Sendable {
         )
     }
 
+    /// Visible top-edge stop coordinate used by piercing Beam / Super Beam / Fireball shots.
+    /// Regular non-piercing projectiles travel to the real ceiling (`grid.ceilingY() + bubbleRadius`).
     public var visibleCeilingStopY: Double {
         max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
     }
 
+    /// Top-most logical row currently visible in the scrolled viewport (used for Beam/Fireball metadata).
     public var minVisibleSnapRow: Int {
         max(0, Int(floor(cameraTopRow)) - grid.ceilingDropOffset)
     }
@@ -649,7 +652,7 @@ public struct GameEngine: Equatable, Sendable {
     }
 
     private mutating func settle(projectile: ActiveProjectile) -> ShotResolution {
-        guard let snapCoord = grid.nearestEmptyCoord(to: projectile.position, minRow: minVisibleSnapRow) else {
+        guard let snapCoord = grid.nearestEmptyCoord(to: projectile.position, minRow: 0) else {
             let fallbackCoord = HexCoord(
                 row: 0,
                 col: min(grid.columnCount(forRow: 0) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter)))

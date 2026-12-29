@@ -256,7 +256,6 @@ final class HexGridAndRulesTests: XCTestCase {
             x: HexGrid.launcherOrigin.x,
             y: HexGrid.launcherOrigin.y + stage1CameraTop * HexGrid.rowHeight
         )
-        let stage1MinSnapRow = max(0, Int(floor(stage1CameraTop)) - stage1Grid.ceilingDropOffset)
         let exactAngle = 118.41 * .pi / 180.0
         let exactGuide = Ballistics.computeAimGuide(
             grid: stage1Grid,
@@ -283,7 +282,7 @@ final class HexGridAndRulesTests: XCTestCase {
             }
             XCTAssertTrue(collided, "Stage 1 @ 118.41° failed to collide at \(hz) Hz")
             XCTAssertEqual(
-                stage1Grid.nearestEmptyCoord(to: proj.position, minRow: stage1MinSnapRow),
+                stage1Grid.nearestEmptyCoord(to: proj.position, minRow: 0),
                 exactGuide.predictedSnapCoord,
                 "Stage 1 @ 118.41° mismatch at \(hz) Hz"
             )
@@ -301,7 +300,6 @@ final class HexGridAndRulesTests: XCTestCase {
                 x: HexGrid.launcherOrigin.x,
                 y: HexGrid.launcherOrigin.y + cameraTopRow * HexGrid.rowHeight
             )
-            let minSnapRow = max(0, Int(floor(cameraTopRow)) - grid.ceilingDropOffset)
             let kind: BubbleKind = .color(stage.palette.first ?? .red)
             for deg in stride(from: 10.0, through: 170.0, by: 2.0) {
                 let rad = deg * .pi / 180.0
@@ -331,7 +329,7 @@ final class HexGridAndRulesTests: XCTestCase {
                         }
                     }
                     XCTAssertTrue(collided, "Stage \(stage.id) @ \(deg)° did not collide at \(hz) Hz")
-                    let actualSnap = grid.nearestEmptyCoord(to: proj.position, minRow: minSnapRow)
+                    let actualSnap = grid.nearestEmptyCoord(to: proj.position, minRow: 0)
                     XCTAssertEqual(
                         actualSnap,
                         predicted,

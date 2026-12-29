@@ -136,7 +136,7 @@ public struct HexGrid: Equatable, Sendable, Codable {
             maxGridRow,
             max(
                 effectiveMinRow,
-                maxRow ?? max(HexGrid.dangerRow + 14, effectiveMinRow + HexGrid.dangerRow + 3)
+                maxRow ?? maxGridRow
             )
         )
         let approxRow = Int(((point.y - Self.bubbleRadius) / Self.rowHeight).rounded()) - ceilingDropOffset
@@ -192,11 +192,14 @@ public struct HexGrid: Equatable, Sendable, Codable {
         return fallbackSupported?.coord ?? fallbackAny?.coord
     }
 
+    public func isRowVisible(_ row: Int, cameraTopRow: Double) -> Bool {
+        Double(row + ceilingDropOffset) >= floor(cameraTopRow) - 1e-9
+    }
+
     public func visibleColors(cameraTopRow: Double) -> [BubbleColor] {
-        let minVisualRow = floor(cameraTopRow) - 1e-9
         var present = Set<BubbleColor>()
         for (coord, kind) in cells {
-            guard Double(coord.row + ceilingDropOffset) >= minVisualRow else { continue }
+            guard isRowVisible(coord.row, cameraTopRow: cameraTopRow) else { continue }
             switch kind {
             case let .color(color):
                 present.insert(color)

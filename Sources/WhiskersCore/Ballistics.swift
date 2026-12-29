@@ -236,8 +236,7 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
-        let minSnapRow = max(0, Int(floor(cameraTopRow)) - grid.ceilingDropOffset)
+        let ceilingStopY = (piercing ? max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) : grid.ceilingY()) + HexGrid.bubbleRadius
         let centers = piercing ? [] : grid.cells.keys.map { grid.center(for: $0) }
 
         func finish(hitPoint: Point2D?, hitBoardOrCeiling: Bool) -> AimGuide {
@@ -247,7 +246,7 @@ public enum Ballistics {
             guard !piercing, hitBoardOrCeiling, let kind = bubbleKind, let terminal = points.last else {
                 return AimGuide(points: points, bounced: bounces > 0)
             }
-            let snapCoord = grid.nearestEmptyCoord(to: terminal, minRow: minSnapRow)
+            let snapCoord = grid.nearestEmptyCoord(to: terminal, minRow: 0)
             var matched = Set<HexCoord>()
             if let snapCoord {
                 var previewGrid = grid
@@ -313,6 +312,8 @@ public enum Ballistics {
 
     /// Advances an active normal/special projectile across `dt` seconds using the exact analytic
     /// swept-circle time-of-impact solver shared with `computeAimGuide`.
+    /// Non-piercing projectiles always collide against the real ceiling (`grid.ceilingY() + bubbleRadius`)
+    /// so settled bubbles remain ceiling-anchored; `cameraTopRow` is retained for signature compatibility.
     /// Returns `true` when the projectile collides with the ceiling or an existing bubble.
     public static func stepProjectile(
         _ projectile: inout ActiveProjectile,
@@ -341,7 +342,7 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
+        let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
         let centers = grid.cells.keys.map { grid.center(for: $0) }
 
         var remainingDistance = speed * dt
@@ -439,10 +440,16 @@ public enum Ballistics {
 
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
-        let ceilingStopY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) + HexGrid.bubbleRadius
+        let topY = max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight)
+        let ceilingStopY = topY + HexGrid.bubbleRadius
+        let minCenterY = topY - HexGrid.bubbleRadius * 0.5
 
         var hitSet = Set<HexCoord>()
-        let cellEntries: [(coord: HexCoord, center: Point2D)] = grid.cells.keys.map { ($0, grid.center(for: $0)) }
+        let cellEntries: [(coord: HexCoord, center: Point2D)] = grid.cells.keys.compactMap { coord in
+            let center = grid.center(for: coord)
+            guard center.y >= minCenterY else { return nil }
+            return (coord, center)
+        }
 
         func collectPierced(
             segOrigin: Point2D,

@@ -398,6 +398,25 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         }
     }
 
+    public func isResumable(todayDateKey: String) -> Bool {
+        if case let .daily(dateKey, _) = mode, dateKey != todayDateKey {
+            return false
+        }
+        return true
+    }
+
+    public func abandonsWinStreak(todayDateKey: String) -> Bool {
+        guard shotsFired >= 1, isResumable(todayDateKey: todayDateKey) else {
+            return false
+        }
+        switch mode {
+        case .puzzle, .daily:
+            return true
+        case .endless:
+            return false
+        }
+    }
+
     public func encode() -> Data {
         (try? JSONEncoder().encode(self)) ?? Data()
     }
@@ -959,12 +978,21 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         return SanctuaryCatalog.starterAnimal(for: world)
     }
 
-    public func nextUnlockCandidate(unlockAll: Bool) -> SanctuaryAnimal? {
+    public func hasActivePinnedCompanion(unlockAll: Bool) -> Bool {
+        guard let selected = selectedCompanionId,
+              SanctuaryCatalog.animal(id: selected) != nil
+        else {
+            return false
+        }
+        return isAnimalUnlocked(selected, unlockAll: unlockAll)
+    }
+
+    public func nextUnlockCandidate(unlockAll: Bool, asOf dateKey: String? = nil) -> SanctuaryAnimal? {
         let locked = SanctuaryCatalog.animals.filter { !isAnimalUnlocked($0.id, unlockAll: unlockAll) }
         guard !locked.isEmpty else { return nil }
         return locked.max { lhs, rhs in
-            let lp = lhs.unlockGoal.progress(for: self)
-            let rp = rhs.unlockGoal.progress(for: self)
+            let lp = lhs.unlockGoal.progress(for: self, asOf: dateKey)
+            let rp = rhs.unlockGoal.progress(for: self, asOf: dateKey)
             let lFrac = Double(lp.current) / Double(max(1, lp.target))
             let rFrac = Double(rp.current) / Double(max(1, rp.target))
             if lFrac != rFrac { return lFrac < rFrac }

@@ -151,7 +151,7 @@ public enum UnlockGoal: Equatable, Hashable, Codable, Sendable {
         }
     }
 
-    public func progress(for player: PlayerProgress) -> (current: Int, target: Int) {
+    public func progress(for player: PlayerProgress, asOf dateKey: String? = nil) -> (current: Int, target: Int) {
         switch self {
         case .starter:
             return (1, 1)
@@ -186,7 +186,8 @@ public enum UnlockGoal: Equatable, Hashable, Codable, Sendable {
         case let .totalFireballsUsed(target):
             return (min(player.stats.totalFireballsUsed, target), target)
         case let .dailyStreak(target):
-            return (min(player.dailyStreak, target), target)
+            let streak = dateKey.map { player.activeDailyStreak(asOf: $0) } ?? player.dailyStreak
+            return (min(streak, target), target)
         }
     }
 

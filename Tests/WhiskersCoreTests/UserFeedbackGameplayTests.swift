@@ -529,7 +529,7 @@ final class UserFeedbackGameplayTests: XCTestCase {
     }
 
     func testVisibleTopEdgeAimVsPhysicsParityWithCameraAndCeilingDropOffset() {
-        // Tall stage with open center corridor from bottom up to minVisibleSnapRow (anchored on left edge)
+        // Tall stage with open center corridor from bottom up to real row 0 (anchored on left edge)
         var layout: [HexCoord: BubbleKind] = [:]
         for row in 0...17 {
             layout[HexCoord(row: row, col: 0)] = .color(.green)
@@ -551,24 +551,25 @@ final class UserFeedbackGameplayTests: XCTestCase {
         var engine = GameEngine(customStage: stage, seed: 707, initialBubble: .color(.red))
         XCTAssertGreaterThan(engine.cameraTopRow, 0.0)
 
-        // Shot 1 (ceilingDropOffset == 0): aim straight up at visible top edge
+        // Shot 1 (ceilingDropOffset == 0): aim straight up through open corridor -> anchors to real ceiling (row 0), zero floating bubbles
         engine.setAimAngle(.pi * 0.5)
         let guide1 = engine.aimGuide()
         XCTAssertNotNil(guide1.predictedSnapCoord)
-        XCTAssertGreaterThanOrEqual(guide1.predictedSnapCoord!.row, engine.minVisibleSnapRow)
+        XCTAssertEqual(guide1.predictedSnapCoord?.row, 0, "Open-corridor shot must travel to real ceiling row 0")
         XCTAssertTrue(engine.fire())
         let (res1, _) = stepUntilSettled(&engine)
         XCTAssertNotNil(res1)
         XCTAssertTrue(res1!.didSnap)
         XCTAssertEqual(res1!.snappedCoord, guide1.predictedSnapCoord)
+        XCTAssertTrue(engine.grid.floatingCoords().isEmpty, "Open-corridor shot must never leave floating bubbles")
         let snap1Center = engine.grid.center(for: res1!.snappedCoord)
         XCTAssertLessThanOrEqual(
             abs(snap1Center.x - HexGrid.launcherOrigin.x),
             HexGrid.bubbleDiameter,
-            "Open-corridor visible-top-edge snap must stay near the aim line instead of teleporting horizontally"
+            "Open-corridor ceiling snap must stay near the aim line instead of teleporting horizontally"
         )
 
-        // Shot 2 (triggers ceilingDropOffset == 1): verify parity at slightly angled visible top edge too
+        // Shot 2 (triggers ceilingDropOffset == 1): verify parity at slightly angled shot too
         engine.setAimAngle(84.0 * .pi / 180.0)
         let guide2 = engine.aimGuide()
         XCTAssertNotNil(guide2.predictedSnapCoord)
@@ -578,17 +579,18 @@ final class UserFeedbackGameplayTests: XCTestCase {
         XCTAssertTrue(res2!.ceilingDropped)
         XCTAssertEqual(engine.grid.ceilingDropOffset, 1)
         XCTAssertEqual(res2!.snappedCoord, guide2.predictedSnapCoord)
+        XCTAssertTrue(engine.grid.floatingCoords().isEmpty)
 
         // Shot 3 (now with ceilingDropOffset == 1 and cameraTopRow > 0): aim up into open corridor
         engine.setAimAngle(95.0 * .pi / 180.0)
         let guide3 = engine.aimGuide()
         XCTAssertNotNil(guide3.predictedSnapCoord)
-        XCTAssertGreaterThanOrEqual(guide3.predictedSnapCoord!.row, engine.minVisibleSnapRow)
         XCTAssertTrue(engine.fire())
         let (res3, _) = stepUntilSettled(&engine)
         XCTAssertNotNil(res3)
         XCTAssertTrue(res3!.didSnap)
         XCTAssertEqual(res3!.snappedCoord, guide3.predictedSnapCoord)
+        XCTAssertTrue(engine.grid.floatingCoords().isEmpty)
     }
 
     func testSavedRunSnapshotRoundTripsBoosterAndCameraTopRowAndValidatesBounds() throws {
@@ -634,6 +636,97 @@ final class UserFeedbackGameplayTests: XCTestCase {
         XCTAssertTrue(engine.fire())
         let (res, _) = stepUntilSettled(&engine)
         XCTAssertEqual(res?.snappedCoord, predicted)
+        XCTAssertTrue(engine.grid.floatingCoords().isEmpty, "Stage 7 open-corridor shot must stay ceiling-anchored")
+    }
+
+    func testOpenCorridorShotsOnTallStagesNeverLeaveFloatingBubblesOrAllowFreeAvalanche() {
+        // Stage 2 (Mossy Fork) and Stage 7 (Pine Trail) have open center corridors below cameraTopRow
+        for stageId in [2, 7] {
+            var engine = GameEngine(stageId: stageId, seed: 4242)
+            engine.setAimAngle(.pi * 0.5)
+            let guide = engine.aimGuide()
+            let predicted = try! XCTUnwrap(guide.predictedSnapCoord)
+            XCTAssertTrue(engine.fire())
+            let (res, _) = stepUntilSettled(&engine)
+            XCTAssertNotNil(res)
+            XCTAssertEqual(res?.snappedCoord, predicted)
+            XCTAssertTrue(
+                engine.grid.floatingCoords().isEmpty,
+                "Stage \(stageId) open-corridor shot left unanchored bubbles: \(engine.grid.floatingCoords())"
+            )
+        }
+
+        // Exploit regression: stack 3 non-matching shots straight up an open center corridor,
+        // then pop an unrelated 3-match on the left side -> zero center bubbles may drop.
+        var layout: [HexCoord: BubbleKind] = [:]
+        for row in 0...17 {
+            layout[HexCoord(row: row, col: 0)] = .color(.green)
+            layout[HexCoord(row: row, col: 1)] = .color(.green)
+            layout[HexCoord(row: row, col: 9)] = .color(.yellow)
+        }
+        // Bottom-left triggerable blue pair at odd row (17, 1) and (17, 2), anchored to green (16, 1)
+        layout[HexCoord(row: 17, col: 1)] = .color(.blue)
+        layout[HexCoord(row: 17, col: 2)] = .color(.blue)
+        let stage = StageDefinition(
+            id: 909,
+            world: .redPandaGrove,
+            stageInWorld: 9,
+            name: "No Free Corridor Avalanche",
+            shotsPerCeilingDrop: 20,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 30,
+            layout: layout,
+            palette: [.red, .purple, .orange, .blue, .green, .yellow],
+            objective: .clearAll
+        )
+        let nonMatchingColors: [BubbleColor] = [.red, .purple, .orange]
+        var engine = GameEngine(customStage: stage, seed: 818, initialBubble: .color(.red))
+        for i in 0..<3 {
+            let stepStage = StageDefinition(
+                id: 909,
+                world: .redPandaGrove,
+                stageInWorld: 9,
+                name: "No Free Corridor Avalanche",
+                shotsPerCeilingDrop: 20,
+                allowSpecials: false,
+                specialProbability: 0.0,
+                parShots: 30,
+                layout: engine.grid.cells,
+                palette: [.red, .purple, .orange, .blue, .green, .yellow],
+                objective: .clearAll
+            )
+            var stepEngine = GameEngine(customStage: stepStage, seed: UInt64(900 + i), initialBubble: .color(nonMatchingColors[i]))
+            stepEngine.setAimAngle(.pi * 0.5)
+            XCTAssertTrue(stepEngine.fire())
+            let (res, _) = stepUntilSettled(&stepEngine)
+            XCTAssertNotNil(res)
+            XCTAssertTrue(stepEngine.grid.floatingCoords().isEmpty, "Shot \(i + 1) left floating center bubbles")
+            engine = stepEngine
+        }
+
+        // Now pop the unrelated blue pair on the left side
+        let popStage = StageDefinition(
+            id: 909,
+            world: .redPandaGrove,
+            stageInWorld: 9,
+            name: "No Free Corridor Avalanche",
+            shotsPerCeilingDrop: 20,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 30,
+            layout: engine.grid.cells,
+            palette: [.red, .purple, .orange, .blue, .green, .yellow],
+            objective: .clearAll
+        )
+        var popEngine = GameEngine(customStage: popStage, seed: 950, initialBubble: .color(.blue))
+        let blueTarget = popEngine.grid.center(for: HexCoord(row: 17, col: 1))
+        popEngine.setAimAngle(Ballistics.aimAngle(from: popEngine.worldLauncherOrigin, toward: blueTarget)!)
+        XCTAssertTrue(popEngine.fire())
+        let (popRes, _) = stepUntilSettled(&popEngine)
+        XCTAssertNotNil(popRes)
+        XCTAssertGreaterThanOrEqual(popRes!.popped.count, 3)
+        XCTAssertEqual(popRes!.dropped.count, 0, "Popping an unrelated side cluster must not detach ceiling-anchored center bubbles")
     }
 
     func testSavedRunSnapshotRejectsCorruptBoosterAndCameraStates() throws {
@@ -752,5 +845,70 @@ final class UserFeedbackGameplayTests: XCTestCase {
         let impact = Point2D(x: 11.0, y: 30.0 * HexGrid.rowHeight + HexGrid.bubbleRadius)
         let coord = grid.nearestEmptyCoord(to: impact, minRow: 15)
         XCTAssertEqual(coord?.row, 30, "nearestEmptyCoord must not artificially cap maxRow at 29 on 25+ row stages")
+    }
+
+    func testEngineSnapSupports25RowTallStage() {
+        var layout: [HexCoord: BubbleKind] = [:]
+        // Vertical column across rows 0...29 on col 5 (alternating colors so shot settles instead of popping).
+        for row in 0...29 {
+            layout[HexCoord(row: row, col: 5)] = .color(row.isMultiple(of: 2) ? .blue : .green)
+        }
+        let tallStage = StageDefinition(
+            id: 910,
+            world: .redPandaGrove,
+            stageInWorld: 10,
+            name: "Tall Snap Regression",
+            shotsPerCeilingDrop: 20,
+            allowSpecials: false,
+            specialProbability: 0.0,
+            parShots: 30,
+            layout: layout,
+            palette: [.red, .blue, .green, .yellow, .purple, .orange],
+            objective: .clearAll
+        )
+        var engine = GameEngine(customStage: tallStage, seed: 960, initialBubble: .color(.yellow))
+        engine.setAimAngle(.pi * 0.5)
+        let guide = engine.aimGuide()
+        XCTAssertEqual(guide.predictedSnapCoord?.row, 30, "Aim guide must snap cleanly at row 30 on a 30-row stack")
+        XCTAssertTrue(engine.fire())
+        let (res, _) = stepUntilSettled(&engine)
+        let resolved = try! XCTUnwrap(res)
+        XCTAssertEqual(resolved.snappedCoord.row, 30, "Engine must snap cleanly at row 30 on a 30-row stack")
+    }
+
+    func testStepFireballDoesNotBurnHiddenBubbleAboveVisibleTopEdgeAndIsRowVisible() {
+        var grid = HexGrid(parityOffset: 0, ceilingDropOffset: 0)
+        // Hidden row 8 directly above cameraTopRow = 9.0, plus visible row 10 below it
+        let hidden = HexCoord(row: 8, col: 5)
+        let visible = HexCoord(row: 10, col: 5)
+        grid.set(.color(.purple), at: hidden)
+        grid.set(.color(.green), at: visible)
+
+        XCTAssertFalse(grid.isRowVisible(8, cameraTopRow: 9.0))
+        XCTAssertTrue(grid.isRowVisible(9, cameraTopRow: 9.0))
+        XCTAssertTrue(grid.isRowVisible(10, cameraTopRow: 9.0))
+
+        let origin = Point2D(
+            x: HexGrid.launcherOrigin.x,
+            y: HexGrid.launcherOrigin.y + 9.0 * HexGrid.rowHeight
+        )
+        var fireball = ActiveProjectile(
+            position: origin,
+            velocity: Ballistics.velocity(forAngleRadians: .pi * 0.5),
+            kind: .fireball
+        )
+        var allHits = Set<HexCoord>()
+        var reached = false
+        for _ in 0..<240 {
+            let (hits, done) = Ballistics.stepFireball(&fireball, grid: grid, dt: 1.0 / 60.0, cameraTopRow: 9.0)
+            allHits.formUnion(hits)
+            if done {
+                reached = true
+                break
+            }
+        }
+        XCTAssertTrue(reached)
+        XCTAssertTrue(allHits.contains(visible), "Vertical Fireball must pierce visible bubble at (10, 5)")
+        XCTAssertFalse(allHits.contains(hidden), "Vertical Fireball must NOT burn hidden bubble at (8, 5) above visible top edge")
     }
 }

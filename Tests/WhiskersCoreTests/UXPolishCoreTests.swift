@@ -160,4 +160,82 @@ final class UXPolishCoreTests: XCTestCase {
         )
         XCTAssertNil(SavedRunSnapshot.decode(from: emptyBoardSnap.encode()))
     }
+
+    func testSavedRunSnapshotResumabilityAndStreakAbandonmentRules() {
+        let baseGrid = HexGrid(parityOffset: 0, ceilingDropOffset: 0, cells: [HexCoord(row: 0, col: 0): .color(.red)])
+        func makeSnap(mode: GameMode, shotsFired: Int = 2) -> SavedRunSnapshot {
+            SavedRunSnapshot(
+                mode: mode,
+                endlessWorld: .redPandaGrove,
+                companionTrait: nil,
+                grid: baseGrid,
+                rng: DeterministicRNG(seed: 1),
+                currentBubble: .color(.red),
+                nextBubble: .color(.blue),
+                upcomingBubble: .color(.green),
+                aimAngleRadians: .pi * 0.5,
+                score: 50,
+                comboCount: 0,
+                comboCharge: 0,
+                shotsFired: shotsFired,
+                shotsUntilCeilingDrop: 8,
+                missesUntilRowPush: 0,
+                poppedCount: 0,
+                droppedCount: 0,
+                bankShotCount: 0,
+                endlessRowsPushed: 0,
+                remainingLanternCoords: []
+            )
+        }
+
+        let puzzleSnap = makeSnap(mode: .puzzle(stageId: 1))
+        XCTAssertTrue(puzzleSnap.isResumable(todayDateKey: "2026-12-28"))
+        XCTAssertTrue(puzzleSnap.abandonsWinStreak(todayDateKey: "2026-12-28"))
+
+        let todayDailySnap = makeSnap(mode: .daily(dateKey: "2026-12-28", seed: 1))
+        XCTAssertTrue(todayDailySnap.isResumable(todayDateKey: "2026-12-28"))
+        XCTAssertTrue(todayDailySnap.abandonsWinStreak(todayDateKey: "2026-12-28"))
+
+        let staleDailySnap = makeSnap(mode: .daily(dateKey: "2026-12-27", seed: 1))
+        XCTAssertFalse(staleDailySnap.isResumable(todayDateKey: "2026-12-28"))
+        XCTAssertFalse(staleDailySnap.abandonsWinStreak(todayDateKey: "2026-12-28"))
+
+        let endlessSnap = makeSnap(mode: .endless(seed: 99))
+        XCTAssertTrue(endlessSnap.isResumable(todayDateKey: "2026-12-28"))
+        XCTAssertFalse(endlessSnap.abandonsWinStreak(todayDateKey: "2026-12-28"))
+    }
+
+    func testPinnedCompanionAndLiveDailyStreakGoalProgress() {
+        var progress = PlayerProgress()
+        XCTAssertFalse(progress.hasActivePinnedCompanion(unlockAll: false))
+
+        // Pinning a locked animal while unlockAll is true stops counting as pinned once unlockAll is turned off
+        progress.selectedCompanionId = "domino"
+        XCTAssertTrue(progress.hasActivePinnedCompanion(unlockAll: true))
+        XCTAssertFalse(progress.hasActivePinnedCompanion(unlockAll: false))
+
+        // Unlocked animal counts as actively pinned
+        progress.selectedCompanionId = "rusty"
+        XCTAssertTrue(progress.hasActivePinnedCompanion(unlockAll: false))
+
+        // Expired Daily streak shows 0/2 live progress while keeping raw progress deterministic when asOf is omitted
+        var streakProgress = PlayerProgress()
+        streakProgress.recordDailyWin(dateKey: "2026-12-20", score: 1500)
+        let goal = UnlockGoal.dailyStreak(target: 2)
+        let rawProg = goal.progress(for: streakProgress)
+        XCTAssertEqual(rawProg.current, 1)
+        XCTAssertEqual(rawProg.target, 2)
+
+        let expiredProg = goal.progress(for: streakProgress, asOf: "2026-12-28")
+        XCTAssertEqual(expiredProg.current, 0)
+        XCTAssertEqual(expiredProg.target, 2)
+
+        let activeProg = goal.progress(for: streakProgress, asOf: "2026-12-21")
+        XCTAssertEqual(activeProg.current, 1)
+        XCTAssertEqual(activeProg.target, 2)
+
+        // Verify nextUnlockCandidate accepts asOf and does not surface Zephyr as 50% complete when streak expired
+        let candidateExpired = streakProgress.nextUnlockCandidate(unlockAll: false, asOf: "2026-12-28")
+        XCTAssertNotEqual(candidateExpired?.id, "zephyr")
+    }
 }
