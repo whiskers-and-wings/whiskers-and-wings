@@ -11,7 +11,7 @@ public enum StageCatalog {
     public static let stages: [StageDefinition] = loadCuratedStages()
 
     public static func stage(id: Int) -> StageDefinition? {
-        guard id >= 1 else { return nil }
+        guard id >= 1 && id <= SaveBounds.maxStageId else { return nil }
         if id <= stages.count {
             return stages[id - 1]
         }
@@ -23,18 +23,26 @@ public enum StageCatalog {
     }
 
     public static func stages(inChapter chapter: Int) -> [StageDefinition] {
-        let safeChapter = max(1, chapter)
+        let safeChapter = SaveBounds.clamp(chapter, min: 1, max: SaveBounds.maxStageId / 10)
         let startId = (safeChapter - 1) * 10 + 1
         return (startId..<(startId + 10)).compactMap { stage(id: $0) }
     }
 
+    static func validateCuratedPack(_ pack: LevelPack) -> [StageDefinition]? {
+        guard pack.schemaVersion == 1 else { return nil }
+        let decoded = pack.levels.compactMap { try? $0.toStageDefinition() }
+        guard decoded.count == curatedStageCount,
+              decoded.map(\.id) == Array(1...curatedStageCount),
+              decoded.allSatisfy({ LevelValidator.validate($0).isEmpty }) else {
+            return nil
+        }
+        return decoded
+    }
+
     private static func loadCuratedStages() -> [StageDefinition] {
-        if let pack = LevelSpecLoader.loadBundledCuratedPack() {
-            let decoded = pack.levels.compactMap { try? $0.toStageDefinition() }
-            if decoded.count == curatedStageCount,
-               decoded.allSatisfy({ LevelValidator.validate($0).isEmpty }) {
-                return decoded
-            }
+        if let pack = LevelSpecLoader.loadBundledCuratedPack(),
+           let validated = validateCuratedPack(pack) {
+            return validated
         }
         return buildAllStages()
     }

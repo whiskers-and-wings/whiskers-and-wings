@@ -441,5 +441,34 @@ struct ProductUI {
         precondition(stabilityState.engine.superBeamAvailable, "Super Beam must remain available after an ordinary shot")
         precondition(settledLayout == readyLayout, "Board layout must stay identical after ordinary shot settles")
         print("PASS mac-min-layout-stationary-across-shot")
+
+        // Verify Reduce Motion cancels tall-stage opening pan on first launch (C13).
+        let rmState = AppState(userDefaults: EphemeralUserDefaults(), initialScreen: .home)
+        rmState.enableVoiceOverAnnouncements = false
+        rmState.reduceMotionEnabled = true
+        rmState.startPuzzle(stageId: 18)
+        precondition(rmState.openingPanElapsed < 0, "Opening pan must not run when Reduce Motion is enabled before launch")
+        precondition(rmState.displayCameraTopRow == rmState.engine.cameraTopRow, "Camera must start settled under Reduce Motion")
+
+        // Verify C02 pre-flight funding guard & atomic settlement debit on AppState.
+        let fundState = AppState(userDefaults: EphemeralUserDefaults(), initialScreen: .home)
+        fundState.enableVoiceOverAnnouncements = false
+        fundState.progress.boosterInventory.rainbow = 1
+        fundState.startPuzzle(stageId: 1)
+        fundState.skipOpeningPan()
+        fundState.equipTrayBooster(.rainbow)
+        fundState.fireCurrentBubble()
+        precondition(fundState.engine.status == .firing, "Funded Rainbow shot must fire")
+        precondition(fundState.progress.boosterInventory.rainbow == 1, "Inventory must not debit before shot settles")
+        for _ in 0..<180 {
+            fundState.stepSimulation(dt: 1.0 / 60.0)
+            if fundState.engine.status == .ready { break }
+        }
+        precondition(fundState.progress.boosterInventory.rainbow == 0, "Inventory must debit atomically on shot settlement")
+        fundState.engine.equipTrayBooster(.rainbow)
+        fundState.fireCurrentBubble()
+        precondition(fundState.engine.status == .ready, "Unfunded armed Rainbow shot must not fire")
+        precondition(fundState.engine.equippedBooster == nil, "Unfunded armed Rainbow must disarm cleanly")
+        print("PASS app-state-invariants-reduce-motion-and-atomic-boosters")
     }
 }

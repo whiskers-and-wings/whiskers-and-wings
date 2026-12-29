@@ -120,8 +120,8 @@ final class AudioDSPTests: XCTestCase {
         bubble_audio_render(dsp, &left, &right, 4096)
         for i in 0..<4096 {
             XCTAssertTrue(left[i].isFinite && right[i].isFinite)
-            XCTAssertLessThan(abs(left[i]), 0.95)
-            XCTAssertLessThan(abs(right[i]), 0.95)
+            XCTAssertLessThan(abs(left[i]), 0.92)
+            XCTAssertLessThan(abs(right[i]), 0.92)
         }
     }
 

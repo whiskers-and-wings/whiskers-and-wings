@@ -1,6 +1,6 @@
 import Foundation
 
-/// Exact continuous ballistics, wall reflections, piercing Fireball motion, and 1-bounce aim guide raycast.
+/// Exact continuous ballistics, wall reflections, piercing Fireball motion, and 2-bounce aim guide raycast.
 /// Both `computeAimGuide` and `stepProjectile` share the same analytic swept-circle time-of-impact solver so
 /// predicted landing cells match actual shot physics identically across all frame rates.
 public enum Ballistics {
@@ -237,7 +237,7 @@ public enum Ballistics {
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
         let ceilingStopY = (piercing ? max(grid.ceilingY(), cameraTopRow * HexGrid.rowHeight) : grid.ceilingY()) + HexGrid.bubbleRadius
-        let centers = piercing ? [] : grid.cells.keys.map { grid.center(for: $0) }
+        let centers = piercing ? [] : grid.solidCollisionCenters()
 
         func finish(hitPoint: Point2D?, hitBoardOrCeiling: Bool) -> AimGuide {
             if let hitPoint {
@@ -250,19 +250,25 @@ public enum Ballistics {
             var matched = Set<HexCoord>()
             var blastCoords = Set<HexCoord>()
             var rowCoords = Set<HexCoord>()
+            var lightningRow: Int? = nil
             if let snapCoord {
-                var previewGrid = grid
-                previewGrid.set(kind, at: snapCoord)
                 if kind == .bomb {
+                    var previewGrid = grid
+                    previewGrid.set(kind, at: snapCoord)
                     let ring2 = previewGrid.bombBlastCoords(around: snapCoord, radius: 2).subtracting([snapCoord])
                     matched = ring2
                     blastCoords = ring2
                 } else if kind == .lightning {
-                    let targetRow = previewGrid.lightningTargetRow(forSnap: snapCoord)
-                    let row = previewGrid.lightningRowCoords(for: HexCoord(row: targetRow, col: 0))
-                    rowCoords = row
-                    matched = row.subtracting([snapCoord])
-                } else {
+                    // Evaluate Row Lightning strictly against the pre-shot board (no self-pop).
+                    if let targetRow = grid.lightningTargetRow(forSnap: snapCoord) {
+                        lightningRow = targetRow
+                        let row = grid.lightningRowCoords(for: HexCoord(row: targetRow, col: 0))
+                        rowCoords = row
+                        matched = row
+                    }
+                } else if grid.activeBlackHoleNeighbor(of: snapCoord) == nil {
+                    var previewGrid = grid
+                    previewGrid.set(kind, at: snapCoord)
                     let cluster = previewGrid.matchingCluster(from: snapCoord)
                     if !cluster.isEmpty {
                         matched = cluster.subtracting([snapCoord])
@@ -275,7 +281,8 @@ public enum Ballistics {
                 predictedSnapCoord: snapCoord,
                 predictedMatchCoords: matched,
                 predictedBlastCoords: blastCoords,
-                predictedRowCoords: rowCoords
+                predictedRowCoords: rowCoords,
+                predictedLightningRow: lightningRow
             )
         }
 
@@ -354,7 +361,7 @@ public enum Ballistics {
         let minX = HexGrid.bubbleRadius
         let maxX = HexGrid.boardWidth - HexGrid.bubbleRadius
         let ceilingStopY = grid.ceilingY() + HexGrid.bubbleRadius
-        let centers = grid.cells.keys.map { grid.center(for: $0) }
+        let centers = grid.solidCollisionCenters()
 
         var remainingDistance = speed * dt
         let maxSegmentsPerStep = 32

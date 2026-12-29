@@ -282,6 +282,9 @@ public struct LevelPack: Equatable, Codable, Sendable {
 
 public enum LevelSpecLoader {
     public static let curatedPackFilename = "curated_campaign"
+    private static let swiftPMBundleName = "WhiskersAndWings_WhiskersCore.bundle"
+
+    private final class BundleToken {}
 
     public static func loadBundledCuratedPack() -> LevelPack? {
         var mainCandidates: [URL] = []
@@ -298,21 +301,39 @@ public enum LevelSpecLoader {
             }
         }
 
-        #if SWIFT_PACKAGE
-        var moduleCandidates: [URL] = []
-        if let u = Bundle.module.url(forResource: curatedPackFilename, withExtension: "json") {
-            moduleCandidates.append(u)
-        }
-        if let u = Bundle.module.url(forResource: curatedPackFilename, withExtension: "json", subdirectory: "Resources") {
-            moduleCandidates.append(u)
-        }
-        for url in moduleCandidates {
-            if let pack = decodePack(at: url) {
-                return pack
+        // Non-trapping SwiftPM resource bundle lookup (never calls Bundle.module, which fatalErrors if absent).
+        if let resourceBundle = findSwiftPMResourceBundle() {
+            var moduleCandidates: [URL] = []
+            if let u = resourceBundle.url(forResource: curatedPackFilename, withExtension: "json") {
+                moduleCandidates.append(u)
+            }
+            if let u = resourceBundle.url(forResource: curatedPackFilename, withExtension: "json", subdirectory: "Resources") {
+                moduleCandidates.append(u)
+            }
+            for url in moduleCandidates {
+                if let pack = decodePack(at: url) {
+                    return pack
+                }
             }
         }
-        #endif
         return nil
+    }
+
+    private static func findSwiftPMResourceBundle() -> Bundle? {
+        let searchRoots: [URL] = [
+            Bundle.main.resourceURL,
+            Bundle.main.bundleURL,
+            Bundle(for: BundleToken.self).bundleURL.deletingLastPathComponent(),
+            Bundle(for: BundleToken.self).bundleURL,
+        ].compactMap { $0 }
+
+        for root in searchRoots {
+            let candidate = root.appendingPathComponent(swiftPMBundleName)
+            if let bundle = Bundle(url: candidate) {
+                return bundle
+            }
+        }
+        return Bundle.allBundles.first { $0.bundleURL.lastPathComponent == swiftPMBundleName }
     }
 
     private static func decodePack(at url: URL) -> LevelPack? {

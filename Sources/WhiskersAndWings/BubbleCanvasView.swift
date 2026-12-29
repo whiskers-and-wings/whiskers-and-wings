@@ -89,7 +89,7 @@ struct BubbleCanvasView: View {
                                 if dragStartedOnLauncher && !dragMovedOffLauncher {
                                     let start = dragStartBoardPoint ?? boardPt
                                     let moved = hypot(boardPt.x - start.x, boardPt.y - start.y)
-                                    if moved >= HexGrid.bubbleRadius * 0.9 || (HexGrid.launcherOrigin.y - boardPt.y) >= HexGrid.bubbleRadius * 1.1 {
+                                    if moved >= HexGrid.bubbleRadius * 0.75 {
                                         dragMovedOffLauncher = true
                                     } else {
                                         return
@@ -109,15 +109,22 @@ struct BubbleCanvasView: View {
                                 }
                                 if wasLauncherTap {
                                     appState.cancelAimDrag()
-                                    appState.swapBubbles()
+                                    if appState.engine.equippedBooster == nil {
+                                        appState.swapBubbles()
+                                    }
                                 } else {
                                     appState.endAimDrag(boardPoint: boardPt)
                                 }
                             }
                     )
                     .onChange(of: isGestureDragging) { _, active in
-                        if !active && (appState.isAimingDrag || appState.isDragCancelled) {
-                            appState.cancelAimDrag()
+                        if !active {
+                            dragStartBoardPoint = nil
+                            dragStartedOnLauncher = false
+                            dragMovedOffLauncher = false
+                            if appState.isAimingDrag || appState.isDragCancelled {
+                                appState.cancelAimDrag()
+                            }
                         }
                     }
                     #if os(macOS)
@@ -161,7 +168,7 @@ struct BubbleCanvasView: View {
                 .accessibilityAction(named: Text("Equip Super Beam")) {
                     appState.equipSuperBeam()
                 }
-                .accessibilityAction(named: Text("Cancel Beam")) {
+                .accessibilityAction(named: Text("Cancel Booster")) {
                     appState.cancelBooster()
                 }
 
@@ -171,7 +178,7 @@ struct BubbleCanvasView: View {
                 swapOverlay(layout: layout)
 
                 if appState.engine.status == .ready || appState.engine.status == .firing {
-                    boosterDockOverlay(layout: layout)
+                    boosterDockOverlay(layout: layout, containerWidth: proxy.size.width)
                 }
             }
             .onAppear {
@@ -299,11 +306,13 @@ struct BubbleCanvasView: View {
         BoardLayout(containerSize: containerSize, bottomReserve: 64)
     }
 
-    private func boosterDockOverlay(layout: BoardLayout) -> some View {
+    private func boosterDockOverlay(layout: BoardLayout, containerWidth: CGFloat) -> some View {
         let engine = appState.engine
         let armed = engine.equippedBooster
         let dockY = layout.boardRect.maxY + layout.bottomReserve * 0.5
-        let dockWidth = min(layout.boardRect.width, 390)
+        let minDockFor44pt: CGFloat = 4 * 44 + 3 * 6 + 12
+        let dockWidth = min(max(layout.boardRect.width, min(containerWidth - 8, minDockFor44pt)), 390)
+        let compactDock = dockWidth < 260
 
         return ZStack {
             if let equipped = armed, engine.status == .ready {
@@ -368,17 +377,16 @@ struct BubbleCanvasView: View {
                         kind: .beam,
                         icon: engine.superBeamAvailable ? "sparkles" : "arrow.up.circle.fill",
                         tint: engine.superBeamAvailable ? BubblePalette.superBeamGold : BubblePalette.beamCyan,
-                        chargeFraction: max(
-                            Double(engine.popStreakCharge) / Double(max(1, engine.beamStreakThreshold)),
-                            Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold))
-                        ),
+                        chargeFraction: engine.freeBeamReady
+                            ? 1.0
+                            : Double(engine.popStreakCharge) / Double(max(1, engine.beamStreakThreshold)),
                         freeReady: engine.beamReady || engine.superBeamAvailable,
                         count: appState.progress.boosterInventory.beam,
                         comboBadge: engine.popStreakCharge >= 2 ? "x\(engine.popStreakCharge)" : nil,
                         isSuper: engine.superBeamAvailable
                     )
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, compactDock ? 6 : 10)
                 .padding(.vertical, 6)
                 .frame(width: dockWidth)
                 .background(
@@ -479,7 +487,7 @@ struct BubbleCanvasView: View {
                         .offset(x: -3, y: -6)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 46)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, maxHeight: 46)
             .opacity(available ? 1.0 : 0.45)
         }
         .buttonStyle(.plain)
@@ -735,7 +743,7 @@ struct BubbleCanvasView: View {
 
             let screenRadius = layout.scale * CGFloat(HexGrid.bubbleRadius) * 0.96
 
-            // 5. 1-bounce dotted aim guide or straight Column Beam preview (hidden briefly while camera is gliding)
+            // 5. 2-bounce dotted aim guide or straight Column Beam preview (hidden briefly while camera is gliding)
             let isCameraSettled = abs(camTop - engine.cameraTopRow) < 0.05
             let liveAimGuide = isCameraSettled ? appState.cachedAimGuide() : nil
             if let guide = liveAimGuide {
@@ -1572,7 +1580,7 @@ struct BubbleCanvasView: View {
         if let snapCoord = guide.predictedSnapCoord,
            engine.grid.isRowVisible(snapCoord.row, cameraTopRow: cameraTopRow) {
             let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord), cameraTopRow: cameraTopRow)
-            if engine.equippedBooster == .bomb || engine.currentBubble == .bomb {
+            if activeKind == .bomb {
                 // Exact 2-ring hex lattice outline (Bubble Pop! Bomb parity)
                 var ringVisited: Set<HexCoord> = [snapCoord]
                 var frontier: [(HexCoord, Int)] = [(snapCoord, 0)]
@@ -1591,10 +1599,14 @@ struct BubbleCanvasView: View {
                         }
                     }
                 }
-            } else if engine.equippedBooster == .rowLightning || engine.currentBubble == .lightning {
+            } else if activeKind == .lightning, let targetRow = guide.predictedLightningRow {
+                let rowY = layout.toScreenY(
+                    Double(targetRow + engine.grid.ceilingDropOffset) * HexGrid.rowHeight + HexGrid.bubbleRadius,
+                    cameraTopRow: cameraTopRow
+                )
                 let rowBandRect = CGRect(
                     x: layout.boardRect.minX,
-                    y: snapPt.y - screenRadius * 1.05,
+                    y: rowY - screenRadius * 1.05,
                     width: layout.boardRect.width,
                     height: screenRadius * 2.10
                 )
@@ -1703,7 +1715,9 @@ struct BubbleCanvasView: View {
             context.draw(shotText, at: CGPoint(x: origin.x, y: origin.y + screenRadius * 0.10), anchor: .center)
         }
 
-        let chargeFraction = Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold))
+        let chargeFraction = engine.freeBeamReady
+            ? 1.0
+            : Double(engine.popStreakCharge) / Double(max(1, engine.beamStreakThreshold))
         if chargeFraction > 0 || engine.currentBubble == .fireball {
             let fillFrac = engine.currentBubble == .fireball ? 1.0 : min(1.0, chargeFraction)
             var arc = Path()

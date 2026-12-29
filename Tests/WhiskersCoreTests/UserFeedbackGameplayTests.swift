@@ -41,23 +41,23 @@ final class UserFeedbackGameplayTests: XCTestCase {
         )
 
         var engine = GameEngine(customStage: stage, seed: 101, initialBubble: .color(.red))
-        XCTAssertEqual(engine.beamChargeThreshold, 18)
+        XCTAssertEqual(engine.beamChargeThreshold, 7)
         XCTAssertEqual(engine.comboCharge, 0)
         XCTAssertFalse(engine.beamReady)
 
-        // Shot 1: shoot straight up into (0,4)/(0,5) red -> pops 3 + drops 4 = 7 charge
+        // Shot 1: shoot straight up into (0,4)/(0,5) red -> pops 3 + drops 4 => 1 popping-shot streak
         engine.setAimAngle(.pi * 0.5)
         XCTAssertTrue(engine.fire())
         let (res1, _) = stepUntilSettled(&engine)
         XCTAssertNotNil(res1)
         XCTAssertEqual(res1!.popped.count, 3)
         XCTAssertEqual(res1!.dropped.count, 4)
-        XCTAssertEqual(engine.comboCharge, 7)
+        XCTAssertEqual(engine.popStreakCharge, 1)
+        XCTAssertEqual(engine.comboCharge, 1)
         XCTAssertEqual(engine.comboCount, 1)
 
-        // Shot 2: intentional miss on far-right ceiling -> comboCount resets, comboCharge MUST remain 7
-        var missStage = stage
-        missStage = StageDefinition(
+        // Shot 2: intentional miss on far-right ceiling -> comboCount and partial streak reset to 0
+        let missStage = StageDefinition(
             id: 901,
             world: .redPandaGrove,
             stageInWorld: 1,
@@ -79,14 +79,14 @@ final class UserFeedbackGameplayTests: XCTestCase {
         XCTAssertNotNil(missRes)
         XCTAssertTrue(missRes!.popped.isEmpty)
         XCTAssertEqual(missEngine.comboCount, 0)
-        XCTAssertEqual(missEngine.comboCharge, 7, "Non-popping misses must NEVER reset comboCharge")
+        XCTAssertEqual(missEngine.comboCharge, 0, "Non-popping misses reset an unearned partial streak")
 
-        // Verify .fasterFireball lowers threshold from 18 to 14
+        // Verify .fasterFireball lowers threshold from 7 to 5
         var perkEngine = GameEngine(customStage: stage, seed: 103, companionTrait: .fasterFireball)
-        XCTAssertEqual(perkEngine.beamChargeThreshold, 14)
-        perkEngine.debugSetComboCharge(13)
+        XCTAssertEqual(perkEngine.beamChargeThreshold, 5)
+        perkEngine.debugSetComboCharge(4)
         XCTAssertFalse(perkEngine.beamReady)
-        perkEngine.debugSetComboCharge(14)
+        perkEngine.debugSetComboCharge(5)
         XCTAssertTrue(perkEngine.beamReady)
 
         // Avoid unused warning if layout mutated later
@@ -750,11 +750,19 @@ final class UserFeedbackGameplayTests: XCTestCase {
         fracCam["cameraTopRow"] = 5.7
         XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: fracCam)))
 
-        // 3. Armed .beam without full charge must reject
+        // 3. Armed free (non-inventory) .beam without full charge must reject
         var freeBeam = baseDict
         freeBeam["comboCharge"] = 0
+        freeBeam["popStreakCharge"] = 0
+        freeBeam["freeBeamReady"] = false
+        freeBeam["equippedBoosterFromInventory"] = false
         freeBeam["equippedBooster"] = "beam"
         XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: freeBeam)))
+
+        // 3b. Armed inventory-funded .beam with 0 charge MUST decode cleanly (reconciled on resume)
+        var invBeam = freeBeam
+        invBeam["equippedBoosterFromInventory"] = true
+        XCTAssertNotNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: invBeam)))
 
         // 4. Armed .superBeam when superBeamAvailable == false must reject
         var freeSuper = baseDict
@@ -824,8 +832,8 @@ final class UserFeedbackGameplayTests: XCTestCase {
 
     func testSuperBeamDoesNotRechargePartialBeamMeterAndBoostersRejectDuringFlight() {
         var engine = GameEngine(stageId: 1, seed: 515, superBeamAvailable: true)
-        // Set partial charge (well below 18) so a recharge bug cannot hide behind clamp(18)
-        engine.debugSetComboCharge(5)
+        // Set partial charge (well below 7) so a recharge bug cannot hide behind clamp(7)
+        engine.debugSetComboCharge(3)
         XCTAssertTrue(engine.equipSuperBeam())
         engine.setAimAngle(.pi * 0.5)
         XCTAssertTrue(engine.fire())
@@ -836,7 +844,7 @@ final class UserFeedbackGameplayTests: XCTestCase {
         let (res, _) = stepUntilSettled(&engine)
         XCTAssertNotNil(res)
         XCTAssertFalse(res!.popped.isEmpty)
-        XCTAssertEqual(engine.comboCharge, 5, "Super Beam pops/drops must not add to a partial Column Beam charge")
+        XCTAssertEqual(engine.comboCharge, 3, "Super Beam pops/drops must not add to a partial Column Beam charge")
     }
 
     func testNearestEmptyCoordSupports25RowTallStage() {

@@ -38,17 +38,20 @@ public struct HexGrid: Equatable, Sendable, Codable {
         let rawCeiling = try c.decode(Int.self, forKey: .ceilingDropOffset)
         let rawCells = try c.decode([HexCoord: BubbleKind].self, forKey: .cells)
         let parity = rawParity & 1
-        guard rawCeiling >= 0 else {
-            throw DecodingError.dataCorruptedError(forKey: .ceilingDropOffset, in: c, debugDescription: "Negative ceilingDropOffset")
+        guard rawCeiling >= 0, rawCeiling <= SaveBounds.maxCeilingDropOffset else {
+            throw DecodingError.dataCorruptedError(forKey: .ceilingDropOffset, in: c, debugDescription: "Out-of-range ceilingDropOffset")
         }
         var validated: [HexCoord: BubbleKind] = [:]
         validated.reserveCapacity(rawCells.count)
         for (coord, kind) in rawCells {
+            guard coord.row >= 0, coord.row <= SaveBounds.maxGridRow else {
+                throw DecodingError.dataCorruptedError(forKey: .cells, in: c, debugDescription: "Out-of-range row \(coord)")
+            }
             let maxCols = (((coord.row + parity) & 1) == 1) ? Self.oddRowColumns : Self.evenRowColumns
-            guard coord.row >= 0, coord.col >= 0, coord.col < maxCols else {
+            guard coord.col >= 0, coord.col < maxCols else {
                 throw DecodingError.dataCorruptedError(forKey: .cells, in: c, debugDescription: "Invalid HexCoord \(coord)")
             }
-            validated[coord] = kind
+            validated[coord] = kind.sanitizedForSave()
         }
         self.parityOffset = parity
         self.ceilingDropOffset = rawCeiling
@@ -72,7 +75,8 @@ public struct HexGrid: Equatable, Sendable, Codable {
     }
 
     public func isShortRow(_ row: Int) -> Bool {
-        ((row + parityOffset) & 1) == 1
+        guard row >= 0, row <= SaveBounds.maxGridRow else { return false }
+        return ((row + parityOffset) & 1) == 1
     }
 
     public func columnCount(forRow row: Int) -> Int {
@@ -80,7 +84,31 @@ public struct HexGrid: Equatable, Sendable, Codable {
     }
 
     public func isValidCoord(_ coord: HexCoord) -> Bool {
-        coord.row >= 0 && coord.col >= 0 && coord.col < columnCount(forRow: coord.row)
+        coord.row >= 0 && coord.row <= SaveBounds.maxGridRow && coord.col >= 0 && coord.col < columnCount(forRow: coord.row)
+    }
+
+    /// Returns centers of all bubbles that physically collide with incoming projectiles.
+    /// Phased Ghost bubbles remain in `cells` (preventing snap overwrites) while allowing pass-through.
+    public func solidCollisionCenters() -> [Point2D] {
+        var result: [Point2D] = []
+        result.reserveCapacity(cells.count)
+        for (coord, kind) in cells {
+            if case .ghost(_, solid: false) = kind {
+                continue
+            }
+            result.append(center(for: coord))
+        }
+        return result
+    }
+
+    /// Returns the sorted-first adjacent active Black Hole coordinate, if any.
+    public func activeBlackHoleNeighbor(of coord: HexCoord) -> HexCoord? {
+        neighbors(of: coord).sorted().first { neighbor in
+            if case let .blackHole(active, _) = cells[neighbor], active {
+                return true
+            }
+            return false
+        }
     }
 
     public func bubble(at coord: HexCoord) -> BubbleKind? {
@@ -420,17 +448,21 @@ public struct HexGrid: Equatable, Sendable, Codable {
         return cleared
     }
 
-    /// Selects the struck horizontal row for a launched Row Lightning booster: prefers the row above
-    /// `snapCoord` when the projectile impacted a bubble from below, otherwise `snapCoord.row`.
-    public func lightningTargetRow(forSnap snapCoord: HexCoord) -> Int {
+    /// Selects the struck horizontal row on the **pre-shot** grid for a launched Row Lightning booster.
+    /// Prefers the occupied row above `snapCoord` when hitting from below, then `snapCoord.row`, then below;
+    /// returns `nil` if no occupied cell is adjacent to `snapCoord` (no self-pop).
+    public func lightningTargetRow(forSnap snapCoord: HexCoord) -> Int? {
         let occupiedNeighbors = neighbors(of: snapCoord).filter { cells[$0] != nil }
-        if let above = occupiedNeighbors.filter({ $0.row == snapCoord.row - 1 }).sorted().first {
-            return above.row
+        if snapCoord.row > 0, occupiedNeighbors.contains(where: { $0.row == snapCoord.row - 1 }) {
+            return snapCoord.row - 1
         }
-        if let same = occupiedNeighbors.filter({ $0.row == snapCoord.row }).sorted().first {
-            return same.row
+        if occupiedNeighbors.contains(where: { $0.row == snapCoord.row }) || cells.keys.contains(where: { $0.row == snapCoord.row }) {
+            return snapCoord.row
         }
-        return snapCoord.row
+        if occupiedNeighbors.contains(where: { $0.row == snapCoord.row + 1 }) {
+            return snapCoord.row + 1
+        }
+        return nil
     }
 
     /// Finds any `.lightning` cells adjacent to `coords`.
@@ -502,7 +534,8 @@ public struct HexGrid: Equatable, Sendable, Codable {
     }
 
     public func lowestVisualRow() -> Int? {
-        cells.keys.map { $0.row + ceilingDropOffset }.max()
+        let safeOffset = SaveBounds.clamp(ceilingDropOffset, min: 0, max: SaveBounds.maxCeilingDropOffset)
+        return cells.keys.map { SaveBounds.clamp($0.row, min: 0, max: SaveBounds.maxGridRow) + safeOffset }.max()
     }
 
     public func isInDangerZone(dangerRow: Int = HexGrid.dangerRow, cameraTopRow: Double = 0.0) -> Bool {
@@ -511,8 +544,9 @@ public struct HexGrid: Equatable, Sendable, Codable {
     }
 
     public func hasReachedDangerLine(dangerRow: Int = HexGrid.dangerRow, cameraTopRow: Double = 0.0) -> Bool {
+        let safeOffset = SaveBounds.clamp(ceilingDropOffset, min: 0, max: SaveBounds.maxCeilingDropOffset)
         let threshold = Double(dangerRow) + cameraTopRow
-        return cells.keys.contains(where: { Double($0.row + ceilingDropOffset) >= threshold - 1e-9 })
+        return cells.keys.contains(where: { Double(SaveBounds.clamp($0.row, min: 0, max: SaveBounds.maxGridRow) + safeOffset) >= threshold - 1e-9 })
     }
 
     /// Inserts a new top row for Endless mode, flipping parity and shifting existing bubbles straight down.

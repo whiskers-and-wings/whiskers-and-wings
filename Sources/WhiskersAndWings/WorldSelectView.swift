@@ -8,15 +8,19 @@ struct WorldSelectView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var selectedChapter: Int = 1
+    @State private var extraUnlockedChapters: Int = 0
 
     private let columns = [
         GridItem(.adaptive(minimum: 136), spacing: 12),
     ]
 
     private var maxChapter: Int {
-        max(
-            appState.preferences.unlockAllStages ? 4 : 3,
-            InfiniteLevelGenerator.chapterNumber(for: appState.progress.highestUnlockedStage)
+        min(
+            SaveBounds.maxStageId / 10,
+            max(
+                appState.preferences.unlockAllStages ? (4 + extraUnlockedChapters) : 3,
+                InfiniteLevelGenerator.chapterNumber(for: appState.progress.highestUnlockedStage)
+            )
         )
     }
 
@@ -72,7 +76,7 @@ struct WorldSelectView: View {
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    LazyHStack(spacing: 8) {
                         ForEach(1...maxChapter, id: \.self) { ch in
                             let isSelected = selectedChapter == ch
                             let title: String = {
@@ -100,6 +104,19 @@ struct WorldSelectView: View {
                                     )
                             }
                             .buttonStyle(SanctuaryInteractiveButtonStyle())
+                        }
+                        if appState.preferences.unlockAllStages && maxChapter < SaveBounds.maxStageId / 10 {
+                            Button {
+                                extraUnlockedChapters += 10
+                            } label: {
+                                Text("+10 Ch")
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06), in: Capsule())
+                            }
+                            .buttonStyle(SanctuaryInteractiveButtonStyle())
+                            .accessibilityLabel("Show 10 more infinite chapters")
                         }
                     }
                     .padding(.horizontal, 20)

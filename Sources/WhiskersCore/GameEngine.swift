@@ -5,8 +5,8 @@ public struct GameEngine: Equatable, Sendable {
     public static let endlessMissesPerRowPush = 5
     public static let endlessInitialRows = 8
     public static let endlessSpecialProbability = 0.08
-    public static let beamChargeThreshold = 18
-    public static let fasterBeamChargeThreshold = 14
+    public static let beamChargeThreshold = 7
+    public static let fasterBeamChargeThreshold = 5
     public static let dropBombThresholdDefault = 20
     public static let fasterDropBombThreshold = 15
     public static let beamStreakThresholdDefault = 7
@@ -40,6 +40,7 @@ public struct GameEngine: Equatable, Sendable {
     public private(set) var freeBeamReady: Bool
     public private(set) var superBeamAvailable: Bool
     public private(set) var equippedBooster: BoosterKind?
+    public private(set) var equippedBoosterFromInventory: Bool = false
     public private(set) var lastFiredTrayBooster: TrayBoosterKind?
     public private(set) var lastFiredBoosterWasFree: Bool = false
     public private(set) var cameraTopRow: Double
@@ -77,7 +78,7 @@ public struct GameEngine: Equatable, Sendable {
     }
 
     public var beamReady: Bool {
-        comboCharge >= beamChargeThreshold || freeBeamReady
+        freeBeamReady
     }
 
     public var fireballReady: Bool {
@@ -355,6 +356,7 @@ public struct GameEngine: Equatable, Sendable {
             remainingLanternCoords: remainingLanternCoords.sorted(),
             superBeamAvailable: superBeamAvailable,
             equippedBooster: equippedBooster,
+            equippedBoosterFromInventory: equippedBoosterFromInventory,
             cameraTopRow: cameraTopRow,
             shotsRemaining: remainingShotBudget,
             bonusShotsAwarded: bonusShotsAwarded,
@@ -389,71 +391,88 @@ public struct GameEngine: Equatable, Sendable {
         self.aimAngleRadians = Ballistics.clampAngle(radians: snapshot.aimAngleRadians)
         self.score = snapshot.score
         self.comboCount = snapshot.comboCount
-        let threshold = (snapshot.companionTrait == .fasterFireball) ? Self.fasterBeamChargeThreshold : Self.beamChargeThreshold
-        let sanitizedCharge = max(0, min(threshold, snapshot.comboCharge))
-        self.comboCharge = sanitizedCharge
-        self.dropBombCharge = snapshot.dropBombCharge
-        self.popStreakCharge = snapshot.popStreakCharge
-        self.freeBombReady = snapshot.freeBombReady
-        self.freeBeamReady = snapshot.freeBeamReady
+        let streakThreshold = (snapshot.companionTrait == .fasterFireball) ? Self.fasterBeamStreakThreshold : Self.beamStreakThresholdDefault
+        let dropThreshold = (snapshot.companionTrait == .avalancheBonus) ? Self.fasterDropBombThreshold : Self.dropBombThresholdDefault
+        self.dropBombCharge = SaveBounds.clamp(snapshot.dropBombCharge, min: 0, max: dropThreshold)
+        self.freeBombReady = snapshot.freeBombReady || self.dropBombCharge >= dropThreshold
+        self.popStreakCharge = SaveBounds.clamp(snapshot.popStreakCharge, min: 0, max: streakThreshold)
+        self.freeBeamReady = snapshot.freeBeamReady || self.popStreakCharge >= streakThreshold
+        self.comboCharge = self.popStreakCharge
         self.superBeamAvailable = snapshot.superBeamAvailable
         self.lastFiredTrayBooster = nil
         self.lastFiredBoosterWasFree = false
         switch snapshot.equippedBooster {
-        case .beam where sanitizedCharge >= threshold || snapshot.freeBeamReady:
-            self.equippedBooster = .beam
-        case .superBeam where snapshot.superBeamAvailable:
-            self.equippedBooster = .superBeam
-        case .bomb, .rainbow, .rowLightning:
+        case .beam:
+            if self.freeBeamReady {
+                self.equippedBooster = .beam
+                self.equippedBoosterFromInventory = false
+            } else if snapshot.equippedBoosterFromInventory {
+                self.equippedBooster = .beam
+                self.equippedBoosterFromInventory = true
+            } else {
+                self.equippedBooster = nil
+                self.equippedBoosterFromInventory = false
+            }
+        case .superBeam:
+            self.equippedBooster = snapshot.superBeamAvailable ? .superBeam : nil
+            self.equippedBoosterFromInventory = false
+        case .bomb:
+            self.equippedBooster = .bomb
+            self.equippedBoosterFromInventory = !self.freeBombReady
+        case .rainbow, .rowLightning:
             self.equippedBooster = snapshot.equippedBooster
-        default:
+            self.equippedBoosterFromInventory = true
+        case nil:
             self.equippedBooster = nil
+            self.equippedBoosterFromInventory = false
         }
         let maxCameraTop = Double(max(0, snapshot.grid.lowestVisualRow() ?? 0))
         let alignedCamera = (snapshot.cameraTopRow.isFinite && snapshot.cameraTopRow >= 0.0)
             ? min(maxCameraTop, floor(snapshot.cameraTopRow))
             : 0.0
         self.cameraTopRow = alignedCamera
-        self.shotsFired = snapshot.shotsFired
-        self.bonusShotsAwarded = snapshot.bonusShotsAwarded
+        self.shotsFired = SaveBounds.clamp(snapshot.shotsFired, min: 0, max: SaveBounds.maxShotsFired)
+        self.bonusShotsAwarded = SaveBounds.clamp(snapshot.bonusShotsAwarded, min: 0, max: SaveBounds.maxShotCount)
         if let savedRemaining = snapshot.shotsRemaining {
-            self.remainingShots = savedRemaining
-        } else if let stage = self.stageDefinition {
-            let traitBonus = (snapshot.companionTrait == .extraCeilingShot) ? 2 : 0
-            self.remainingShots = max(0, stage.shotBudget + traitBonus + snapshot.bonusShotsAwarded - snapshot.shotsFired)
+            self.remainingShots = SaveBounds.clamp(savedRemaining, min: 0, max: SaveBounds.maxShotCount)
         } else {
             self.remainingShots = 0
         }
-        self.shotsUntilCeilingDrop = snapshot.shotsUntilCeilingDrop
-        self.missesUntilRowPush = snapshot.missesUntilRowPush
-        self.poppedCount = snapshot.poppedCount
-        self.droppedCount = snapshot.droppedCount
-        self.bankShotCount = snapshot.bankShotCount
-        self.endlessRowsPushed = snapshot.endlessRowsPushed
+        self.shotsUntilCeilingDrop = SaveBounds.clamp(snapshot.shotsUntilCeilingDrop, min: 0, max: SaveBounds.maxShotCount)
+        self.missesUntilRowPush = SaveBounds.clamp(snapshot.missesUntilRowPush, min: 0, max: SaveBounds.maxShotCount)
+        self.poppedCount = SaveBounds.clamp(snapshot.poppedCount, min: 0, max: SaveBounds.maxCounter)
+        self.droppedCount = SaveBounds.clamp(snapshot.droppedCount, min: 0, max: SaveBounds.maxCounter)
+        self.bankShotCount = SaveBounds.clamp(snapshot.bankShotCount, min: 0, max: SaveBounds.maxCounter)
+        self.endlessRowsPushed = SaveBounds.clamp(snapshot.endlessRowsPushed, min: 0, max: SaveBounds.maxCounter)
         self.remainingLanternCoords = Set(snapshot.remainingLanternCoords.filter { snapshot.grid.cells[$0] != nil })
         self.lastResolution = nil
     }
 
     internal mutating func debugSetComboCharge(_ value: Int) {
-        comboCharge = max(0, min(beamChargeThreshold, value))
+        let clamped = SaveBounds.clamp(value, min: 0, max: beamStreakThreshold)
+        popStreakCharge = clamped
+        comboCharge = clamped
+        freeBeamReady = clamped >= beamStreakThreshold
     }
 
     internal mutating func debugSetDropBombCharge(_ value: Int) {
-        dropBombCharge = max(0, min(dropBombThreshold, value))
+        dropBombCharge = SaveBounds.clamp(value, min: 0, max: dropBombThreshold)
         freeBombReady = dropBombCharge >= dropBombThreshold
     }
 
     internal mutating func debugSetPopStreakCharge(_ value: Int) {
-        popStreakCharge = max(0, min(beamStreakThreshold, value))
-        freeBeamReady = popStreakCharge >= beamStreakThreshold
+        let clamped = SaveBounds.clamp(value, min: 0, max: beamStreakThreshold)
+        popStreakCharge = clamped
+        comboCharge = clamped
+        freeBeamReady = clamped >= beamStreakThreshold
     }
 
     public mutating func grantBonusShots(_ count: Int) {
         guard count > 0 else { return }
         switch mode {
         case .puzzle, .daily:
-            bonusShotsAwarded += count
-            remainingShots += count
+            bonusShotsAwarded = SaveBounds.satAdd(bonusShotsAwarded, count, limit: SaveBounds.maxShotCount)
+            remainingShots = SaveBounds.satAdd(remainingShots, count, limit: SaveBounds.maxShotCount)
         case .endless:
             break
         }
@@ -537,6 +556,7 @@ public struct GameEngine: Equatable, Sendable {
     public mutating func equipBeam() -> Bool {
         guard status == .ready, beamReady, equippedBooster != .beam else { return false }
         equippedBooster = .beam
+        equippedBoosterFromInventory = false
         return true
     }
 
@@ -544,6 +564,7 @@ public struct GameEngine: Equatable, Sendable {
     public mutating func equipSuperBeam() -> Bool {
         guard status == .ready, superBeamAvailable, equippedBooster != .superBeam else { return false }
         equippedBooster = .superBeam
+        equippedBoosterFromInventory = false
         return true
     }
 
@@ -553,6 +574,11 @@ public struct GameEngine: Equatable, Sendable {
         let target = kind.boosterKind
         guard equippedBooster != target else { return false }
         equippedBooster = target
+        switch kind {
+        case .bomb: equippedBoosterFromInventory = !freeBombReady
+        case .beam: equippedBoosterFromInventory = !freeBeamReady
+        case .rainbow, .rowLightning: equippedBoosterFromInventory = true
+        }
         return true
     }
 
@@ -560,6 +586,7 @@ public struct GameEngine: Equatable, Sendable {
     public mutating func cancelBooster() -> Bool {
         guard status == .ready, equippedBooster != nil else { return false }
         equippedBooster = nil
+        equippedBoosterFromInventory = false
         return true
     }
 
@@ -576,13 +603,12 @@ public struct GameEngine: Equatable, Sendable {
         lastFiredBoosterWasFree = false
         if let booster = equippedBooster {
             equippedBooster = nil
+            equippedBoosterFromInventory = false
             switch booster {
             case .beam:
                 if freeBeamReady {
                     freeBeamReady = false
                     popStreakCharge = 0
-                    lastFiredBoosterWasFree = true
-                } else if comboCharge >= beamChargeThreshold {
                     comboCharge = 0
                     lastFiredBoosterWasFree = true
                 } else {
@@ -709,58 +735,62 @@ public struct GameEngine: Equatable, Sendable {
         return resolution
     }
 
-    private mutating func settleBeam(kind booster: BoosterKind, angleRadians: Double) -> ShotResolution {
-        let hitRadius = (booster == .superBeam) ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius
-        let origin = worldLauncherOrigin
-        let trace = Ballistics.computeBeamTrace(
-            grid: grid,
-            origin: origin,
-            angleRadians: angleRadians,
-            hitRadius: hitRadius,
-            cameraTopRow: cameraTopRow
-        )
-
-        var poppedPlacements: [BubblePlacement] = []
-        var initialHitCoords = Set<HexCoord>()
-        for coord in trace.hitCoords {
-            if let kind = grid.remove(at: coord) {
-                poppedPlacements.append(BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord)))
-                initialHitCoords.insert(coord)
-            }
-        }
-
-        var lightningRows = Set<Int>()
-        var lightningQueue: [HexCoord] = poppedPlacements.filter { $0.kind == .lightning }.map(\.coord)
-        var visitedLightning = Set(lightningQueue)
-        var bombQueue: [HexCoord] = poppedPlacements.filter { $0.kind == .bomb }.map(\.coord)
-        var visitedBombs = Set(bombQueue)
-        var paintTriggers: [(HexCoord, BubbleColor)] = poppedPlacements.compactMap {
+    private mutating func resolveExplosionsAndAdjacencies(
+        initialPopped: [BubblePlacement],
+        initialShedDuo: [BubblePlacement],
+        directNeighbors: [HexCoord],
+        snapCoord: HexCoord?,
+        initialBombQueue: [HexCoord],
+        initialLightningQueue: [HexCoord],
+        initialBombDetonated: Bool
+    ) -> (
+        poppedPlacements: [BubblePlacement],
+        crackedPlacements: [BubblePlacement],
+        crackedWood: [BubblePlacement],
+        destroyedWood: [BubblePlacement],
+        dissipatedClouds: [BubblePlacement],
+        paintSplashed: [BubblePlacement],
+        lightningRows: Set<Int>,
+        bombDetonated: Bool
+    ) {
+        var poppedPlacements = initialPopped
+        var poppedCoords = Set(initialPopped.map(\.coord))
+        var paintTriggers: [(HexCoord, BubbleColor)] = initialPopped.compactMap {
             if case let .paint(c) = $0.kind { return ($0.coord, c) }
             return nil
         }
-        var destroyedWood: [BubblePlacement] = poppedPlacements.compactMap {
+        var destroyedWood: [BubblePlacement] = initialPopped.compactMap {
             if case .wood = $0.kind { return $0 }
             return nil
         }
-        var dissipatedClouds: [BubblePlacement] = poppedPlacements.filter { $0.kind == .cloud }
-        for adj in grid.adjacentLightningCoords(around: initialHitCoords) {
-            if visitedLightning.insert(adj).inserted {
-                lightningQueue.append(adj)
-            }
+        var dissipatedClouds: [BubblePlacement] = initialPopped.filter { $0.kind == .cloud }
+        var crackedWood: [BubblePlacement] = []
+        var lightningRows = Set<Int>()
+        var bombQueue = initialBombQueue
+        var visitedBombs = Set(initialBombQueue)
+        var lightningQueue = initialLightningQueue
+        var visitedLightning = Set(initialLightningQueue)
+        var bombDetonated = initialBombDetonated
+
+        let initialSeeds = snapCoord.map { poppedCoords.union([$0]) } ?? poppedCoords
+        for adj in grid.adjacentLightningCoords(around: initialSeeds) where visitedLightning.insert(adj).inserted {
+            lightningQueue.append(adj)
         }
-        for adj in grid.adjacentBombCoords(around: initialHitCoords) {
-            if visitedBombs.insert(adj).inserted {
-                bombQueue.append(adj)
-            }
+        for adj in grid.adjacentBombCoords(around: initialSeeds) where visitedBombs.insert(adj).inserted {
+            bombQueue.append(adj)
         }
-        while !lightningQueue.isEmpty || !bombQueue.isEmpty {
+
+        // Drain alternating Bomb (2-ring) & Lightning (full row) chain queues deterministically.
+        while !bombQueue.isEmpty || !lightningQueue.isEmpty {
             while !bombQueue.isEmpty {
                 let bCoord = bombQueue.removeFirst()
+                bombDetonated = true
                 var blastedThisBomb = Set<HexCoord>()
                 for blastCoord in grid.bombBlastCoords(around: bCoord, radius: 2).sorted() {
                     if let kind = grid.remove(at: blastCoord) {
                         let p = BubblePlacement(coord: blastCoord, kind: kind, position: grid.center(for: blastCoord))
                         poppedPlacements.append(p)
+                        poppedCoords.insert(blastCoord)
                         blastedThisBomb.insert(blastCoord)
                         if kind == .lightning && visitedLightning.insert(blastCoord).inserted {
                             lightningQueue.append(blastCoord)
@@ -782,14 +812,16 @@ public struct GameEngine: Equatable, Sendable {
                     bombQueue.append(adj)
                 }
             }
+
             while !lightningQueue.isEmpty {
-                let coord = lightningQueue.removeFirst()
-                lightningRows.insert(coord.row)
+                let lCoord = lightningQueue.removeFirst()
+                lightningRows.insert(lCoord.row)
                 var clearedThisRow = Set<HexCoord>()
-                for rowCoord in grid.lightningRowCoords(for: coord).sorted() {
+                for rowCoord in grid.lightningRowCoords(for: lCoord).sorted() {
                     if let kind = grid.remove(at: rowCoord) {
                         let p = BubblePlacement(coord: rowCoord, kind: kind, position: grid.center(for: rowCoord))
                         poppedPlacements.append(p)
+                        poppedCoords.insert(rowCoord)
                         clearedThisRow.insert(rowCoord)
                         if kind == .bomb && visitedBombs.insert(rowCoord).inserted {
                             bombQueue.append(rowCoord)
@@ -811,16 +843,87 @@ public struct GameEngine: Equatable, Sendable {
             }
         }
 
-        let poppedCoordSet = Set(poppedPlacements.map(\.coord))
+        // Post-chain adjacency seeds include EVERY popped/cleared cell (not just initial pre-chain hits).
+        let postChainSeeds = snapCoord.map { poppedCoords.union([$0]) } ?? poppedCoords
+
+        // Dissipate .cloud anchors touched directly or adjacent to any popped/cleared cell.
+        for cCoord in grid.adjacentCloudCoords(around: postChainSeeds) {
+            if let kind = grid.remove(at: cCoord) {
+                dissipatedClouds.append(BubblePlacement(coord: cCoord, kind: kind, position: grid.center(for: cCoord)))
+            }
+        }
+
+        // Damage .wood touched directly by snapped shot OR adjacent to any popped/cleared cell (once per block).
+        var woodTargets = Set<HexCoord>()
+        for n in directNeighbors {
+            if case .wood = grid.bubble(at: n) { woodTargets.insert(n) }
+        }
+        if !poppedCoords.isEmpty {
+            for coord in grid.adjacentCoords(around: poppedCoords, matching: { if case .wood = $0 { return true }; return false }) {
+                woodTargets.insert(coord)
+            }
+        }
+        if !woodTargets.isEmpty {
+            let woodResult = grid.damageWood(at: woodTargets)
+            crackedWood.append(contentsOf: woodResult.cracked)
+            destroyedWood.append(contentsOf: woodResult.destroyed)
+        }
+
+        // Apply Paint splashes while preserving freshly shed Duo inner colors.
+        let shedDuoCoords = Set(initialShedDuo.map(\.coord))
         var paintSplashed: [BubblePlacement] = []
         for (pCoord, pColor) in paintTriggers {
-            paintSplashed.append(contentsOf: grid.applyPaintSplash(from: pCoord, color: pColor))
+            for placement in grid.applyPaintSplash(from: pCoord, color: pColor) {
+                if shedDuoCoords.contains(placement.coord) {
+                    if let orig = initialShedDuo.first(where: { $0.coord == placement.coord }) {
+                        grid.set(orig.kind, at: orig.coord)
+                    }
+                } else {
+                    paintSplashed.append(placement)
+                }
+            }
         }
-        let crackedCoords = grid.crackAdjacentIce(around: poppedCoordSet)
-        let crackedPlacements = crackedCoords.compactMap { coord -> BubblePlacement? in
-            guard let kind = grid.bubble(at: coord) else { return nil }
-            return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
+
+        // Crack adjacent Ice bubbles when anything popped.
+        var crackedPlacements: [BubblePlacement] = []
+        if !poppedCoords.isEmpty {
+            let crackedCoords = grid.crackAdjacentIce(around: poppedCoords)
+            crackedPlacements = crackedCoords.compactMap { coord in
+                guard let kind = grid.bubble(at: coord) else { return nil }
+                return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
+            }
         }
+
+        return (poppedPlacements, crackedPlacements, crackedWood, destroyedWood, dissipatedClouds, paintSplashed, lightningRows, bombDetonated)
+    }
+
+    private mutating func settleBeam(kind booster: BoosterKind, angleRadians: Double) -> ShotResolution {
+        let hitRadius = (booster == .superBeam) ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius
+        let origin = worldLauncherOrigin
+        let trace = Ballistics.computeBeamTrace(
+            grid: grid,
+            origin: origin,
+            angleRadians: angleRadians,
+            hitRadius: hitRadius,
+            cameraTopRow: cameraTopRow
+        )
+
+        var initialPopped: [BubblePlacement] = []
+        for coord in trace.hitCoords {
+            if let kind = grid.remove(at: coord) {
+                initialPopped.append(BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord)))
+            }
+        }
+
+        let resolved = resolveExplosionsAndAdjacencies(
+            initialPopped: initialPopped,
+            initialShedDuo: [],
+            directNeighbors: [],
+            snapCoord: nil,
+            initialBombQueue: initialPopped.filter { $0.kind == .bomb }.map(\.coord),
+            initialLightningQueue: initialPopped.filter { $0.kind == .lightning }.map(\.coord),
+            initialBombDetonated: false
+        )
 
         let snapRow = minVisibleSnapRow
         let snapCol = min(grid.columnCount(forRow: snapRow) - 1, max(0, Int(trace.endpoint.x / HexGrid.bubbleDiameter)))
@@ -829,62 +932,36 @@ public struct GameEngine: Equatable, Sendable {
             didSnap: false,
             snapKind: .fireball,
             snapPosition: trace.endpoint,
-            bombDetonated: !visitedBombs.isEmpty,
+            bombDetonated: resolved.bombDetonated,
             fireballPierced: false,
             beamKindFired: booster,
             beamOrigin: origin,
             beamEndpoint: trace.endpoint,
             bouncedDuringFlight: false,
-            poppedPlacements: poppedPlacements,
-            crackedPlacements: crackedPlacements,
-            crackedWood: [],
-            destroyedWood: destroyedWood,
-            dissipatedClouds: dissipatedClouds,
+            poppedPlacements: resolved.poppedPlacements,
+            crackedPlacements: resolved.crackedPlacements,
+            crackedWood: resolved.crackedWood,
+            destroyedWood: resolved.destroyedWood,
+            dissipatedClouds: resolved.dissipatedClouds,
             blackHoleSwallowed: false,
             blackHoleCoord: nil,
-            paintSplashed: paintSplashed,
+            paintSplashed: resolved.paintSplashed,
             shedDuo: [],
-            lightningRows: lightningRows.sorted(),
+            lightningRows: resolved.lightningRows.sorted(),
             countTowardCharge: false
         )
     }
 
     private mutating func settleFireball(projectile: ActiveProjectile) -> ShotResolution {
-        var poppedPlacements = projectile.piercedPlacements
-        var lightningRows = Set<Int>()
-
-        // Any Lightning bubbles pierced by or adjacent to Fireball also discharge their rows.
-        var lightningQueue: [HexCoord] = poppedPlacements.filter { $0.kind == .lightning }.map(\.coord)
-        var visitedLightning = Set(lightningQueue)
-        let initialPiercedCoords = Set(poppedPlacements.map(\.coord))
-        for adj in grid.adjacentLightningCoords(around: initialPiercedCoords) {
-            if visitedLightning.insert(adj).inserted {
-                lightningQueue.append(adj)
-            }
-        }
-        while !lightningQueue.isEmpty {
-            let coord = lightningQueue.removeFirst()
-            lightningRows.insert(coord.row)
-            var clearedThisRow = Set<HexCoord>()
-            for rowCoord in grid.lightningRowCoords(for: coord).sorted() {
-                if let kind = grid.remove(at: rowCoord) {
-                    poppedPlacements.append(BubblePlacement(coord: rowCoord, kind: kind, position: grid.center(for: rowCoord)))
-                    clearedThisRow.insert(rowCoord)
-                }
-            }
-            for adj in grid.adjacentLightningCoords(around: clearedThisRow) {
-                if visitedLightning.insert(adj).inserted {
-                    lightningQueue.append(adj)
-                }
-            }
-        }
-
-        let poppedCoordSet = Set(poppedPlacements.map(\.coord))
-        let crackedCoords = grid.crackAdjacentIce(around: poppedCoordSet)
-        let crackedPlacements = crackedCoords.compactMap { coord -> BubblePlacement? in
-            guard let kind = grid.bubble(at: coord) else { return nil }
-            return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
-        }
+        let resolved = resolveExplosionsAndAdjacencies(
+            initialPopped: projectile.piercedPlacements,
+            initialShedDuo: [],
+            directNeighbors: [],
+            snapCoord: nil,
+            initialBombQueue: projectile.piercedPlacements.filter { $0.kind == .bomb }.map(\.coord),
+            initialLightningQueue: projectile.piercedPlacements.filter { $0.kind == .lightning }.map(\.coord),
+            initialBombDetonated: false
+        )
 
         let snapRow = minVisibleSnapRow
         let snapCol = min(grid.columnCount(forRow: snapRow) - 1, max(0, Int(projectile.position.x / HexGrid.bubbleDiameter)))
@@ -893,22 +970,22 @@ public struct GameEngine: Equatable, Sendable {
             didSnap: false,
             snapKind: .fireball,
             snapPosition: projectile.position,
-            bombDetonated: false,
+            bombDetonated: resolved.bombDetonated,
             fireballPierced: true,
             beamKindFired: nil,
             beamOrigin: nil,
             beamEndpoint: nil,
             bouncedDuringFlight: projectile.bouncedDuringFlight,
-            poppedPlacements: poppedPlacements,
-            crackedPlacements: crackedPlacements,
-            crackedWood: [],
-            destroyedWood: poppedPlacements.compactMap { if case .wood = $0.kind { return $0 }; return nil },
-            dissipatedClouds: poppedPlacements.filter { $0.kind == .cloud },
+            poppedPlacements: resolved.poppedPlacements,
+            crackedPlacements: resolved.crackedPlacements,
+            crackedWood: resolved.crackedWood,
+            destroyedWood: resolved.destroyedWood,
+            dissipatedClouds: resolved.dissipatedClouds,
             blackHoleSwallowed: false,
             blackHoleCoord: nil,
-            paintSplashed: [],
+            paintSplashed: resolved.paintSplashed,
             shedDuo: [],
-            lightningRows: lightningRows.sorted(),
+            lightningRows: resolved.lightningRows.sorted(),
             countTowardCharge: false
         )
     }
@@ -945,234 +1022,152 @@ public struct GameEngine: Equatable, Sendable {
         }
         let snapPosition = grid.center(for: snapCoord)
         let directNeighbors = grid.neighbors(of: snapCoord)
-        grid.set(projectile.kind, at: snapCoord)
 
-        var poppedPlacements: [BubblePlacement] = []
-        var poppedCoords = Set<HexCoord>()
-        var shedDuo: [BubblePlacement] = []
-        var paintTriggers: [(HexCoord, BubbleColor)] = []
-        var bombDetonated = false
-        var lightningRows = Set<Int>()
-        var lightningQueue: [HexCoord] = []
-        var visitedLightning = Set<HexCoord>()
-        var bombQueue: [HexCoord] = []
-        var visitedBombs = Set<HexCoord>()
-        var crackedWood: [BubblePlacement] = []
-        var destroyedWood: [BubblePlacement] = []
-        var dissipatedClouds: [BubblePlacement] = []
+        // Step 1: Active Black Hole swallows non-bomb/non-lightning shots BEFORE matching.
+        if projectile.kind != .bomb && projectile.kind != .lightning,
+           let holeCoord = grid.activeBlackHoleNeighbor(of: snapCoord) {
+            return finalizeResolution(
+                snapCoord: snapCoord,
+                didSnap: false,
+                snapKind: projectile.kind,
+                snapPosition: snapPosition,
+                bombDetonated: false,
+                fireballPierced: false,
+                beamKindFired: nil,
+                beamOrigin: nil,
+                beamEndpoint: nil,
+                bouncedDuringFlight: projectile.bouncedDuringFlight,
+                poppedPlacements: [],
+                crackedPlacements: [],
+                crackedWood: [],
+                destroyedWood: [],
+                dissipatedClouds: [],
+                blackHoleSwallowed: true,
+                blackHoleCoord: holeCoord,
+                paintSplashed: [],
+                shedDuo: [],
+                lightningRows: [],
+                countTowardCharge: true
+            )
+        }
 
-        if projectile.kind == .bomb {
-            bombDetonated = true
-            visitedBombs.insert(snapCoord)
-            bombQueue.append(snapCoord)
-        } else if projectile.kind == .lightning {
-            let targetRow = grid.lightningTargetRow(forSnap: snapCoord)
-            if targetRow != snapCoord.row {
-                grid.remove(at: snapCoord)
+        // Row Lightning resolves strictly against the pre-shot board so empty rows never self-pop.
+        if projectile.kind == .lightning {
+            guard let targetRow = grid.lightningTargetRow(forSnap: snapCoord) else {
+                return finalizeResolution(
+                    snapCoord: snapCoord,
+                    didSnap: false,
+                    snapKind: projectile.kind,
+                    snapPosition: snapPosition,
+                    bombDetonated: false,
+                    fireballPierced: false,
+                    beamKindFired: nil,
+                    beamOrigin: nil,
+                    beamEndpoint: nil,
+                    bouncedDuringFlight: projectile.bouncedDuringFlight,
+                    poppedPlacements: [],
+                    crackedPlacements: [],
+                    crackedWood: [],
+                    destroyedWood: [],
+                    dissipatedClouds: [],
+                    blackHoleSwallowed: false,
+                    blackHoleCoord: nil,
+                    paintSplashed: [],
+                    shedDuo: [],
+                    lightningRows: [],
+                    countTowardCharge: true
+                )
             }
             let targetAnchor = HexCoord(row: targetRow, col: 0)
-            visitedLightning.insert(targetAnchor)
-            lightningQueue.append(targetAnchor)
+            let resolved = resolveExplosionsAndAdjacencies(
+                initialPopped: [],
+                initialShedDuo: [],
+                directNeighbors: [],
+                snapCoord: nil,
+                initialBombQueue: [],
+                initialLightningQueue: [targetAnchor],
+                initialBombDetonated: false
+            )
+            return finalizeResolution(
+                snapCoord: snapCoord,
+                didSnap: false,
+                snapKind: projectile.kind,
+                snapPosition: snapPosition,
+                bombDetonated: resolved.bombDetonated,
+                fireballPierced: false,
+                beamKindFired: nil,
+                beamOrigin: nil,
+                beamEndpoint: nil,
+                bouncedDuringFlight: projectile.bouncedDuringFlight,
+                poppedPlacements: resolved.poppedPlacements,
+                crackedPlacements: resolved.crackedPlacements,
+                crackedWood: resolved.crackedWood,
+                destroyedWood: resolved.destroyedWood,
+                dissipatedClouds: resolved.dissipatedClouds,
+                blackHoleSwallowed: false,
+                blackHoleCoord: nil,
+                paintSplashed: resolved.paintSplashed,
+                shedDuo: [],
+                lightningRows: resolved.lightningRows.sorted(),
+                countTowardCharge: true
+            )
+        }
+
+        grid.set(projectile.kind, at: snapCoord)
+
+        var initialPopped: [BubblePlacement] = []
+        var shedDuo: [BubblePlacement] = []
+        var initialBombQueue: [HexCoord] = []
+        var initialBombDetonated = false
+
+        if projectile.kind == .bomb {
+            initialBombDetonated = true
+            initialBombQueue = [snapCoord]
         } else {
             let matched = grid.matchingCluster(from: snapCoord).sorted()
-            if !matched.isEmpty {
-                for coord in matched {
-                    if let kind = grid.remove(at: coord) {
-                        let pos = grid.center(for: coord)
-                        let placement = BubblePlacement(coord: coord, kind: kind, position: pos)
-                        poppedPlacements.append(placement)
-                        poppedCoords.insert(coord)
-                        if case let .duo(_, inner) = kind {
-                            // Matched duo sheds its outer shell into the inner color in place!
-                            grid.set(.color(inner), at: coord)
-                            shedDuo.append(BubblePlacement(coord: coord, kind: .color(inner), position: pos))
-                        } else if case let .paint(c) = kind {
-                            paintTriggers.append((coord, c))
-                        }
+            for coord in matched {
+                if let kind = grid.remove(at: coord) {
+                    let pos = grid.center(for: coord)
+                    initialPopped.append(BubblePlacement(coord: coord, kind: kind, position: pos))
+                    if case let .duo(_, inner) = kind {
+                        grid.set(.color(inner), at: coord)
+                        shedDuo.append(BubblePlacement(coord: coord, kind: .color(inner), position: pos))
                     }
                 }
-            } else {
-                // Step 1: Active Black Hole swallows unmatched regular shots snapping adjacent to it.
-                let activeHole = directNeighbors.sorted().first { neighbor in
-                    if case let .blackHole(active, _) = grid.bubble(at: neighbor), active {
-                        return true
-                    }
-                    return false
-                }
-                if let holeCoord = activeHole {
-                    grid.remove(at: snapCoord)
-                    return finalizeResolution(
-                        snapCoord: snapCoord,
-                        didSnap: false,
-                        snapKind: projectile.kind,
-                        snapPosition: snapPosition,
-                        bombDetonated: false,
-                        fireballPierced: false,
-                        beamKindFired: nil,
-                        beamOrigin: nil,
-                        beamEndpoint: nil,
-                        bouncedDuringFlight: projectile.bouncedDuringFlight,
-                        poppedPlacements: [],
-                        crackedPlacements: [],
-                        crackedWood: [],
-                        destroyedWood: [],
-                        dissipatedClouds: [],
-                        blackHoleSwallowed: true,
-                        blackHoleCoord: holeCoord,
-                        paintSplashed: [],
-                        shedDuo: [],
-                        lightningRows: [],
-                        countTowardCharge: true
-                    )
-                }
             }
         }
 
-        // Step 3a: Seed Board Bomb & Lightning queues from direct contact OR adjacent pops.
-        let triggerSeeds: Set<HexCoord> = poppedCoords.isEmpty ? [snapCoord] : poppedCoords.union([snapCoord])
-        for coord in grid.adjacentLightningCoords(around: triggerSeeds) {
-            if visitedLightning.insert(coord).inserted {
-                lightningQueue.append(coord)
-            }
-        }
-        for coord in grid.adjacentBombCoords(around: triggerSeeds) {
-            if visitedBombs.insert(coord).inserted {
-                bombQueue.append(coord)
-            }
-        }
-
-        // Drain alternating Bomb (2-ring) & Lightning (full row) chain queues.
-        while !bombQueue.isEmpty || !lightningQueue.isEmpty {
-            while !bombQueue.isEmpty {
-                let bCoord = bombQueue.removeFirst()
-                bombDetonated = true
-                var blastedThisBomb = Set<HexCoord>()
-                for blastCoord in grid.bombBlastCoords(around: bCoord, radius: 2).sorted() {
-                    if let kind = grid.remove(at: blastCoord) {
-                        let placement = BubblePlacement(coord: blastCoord, kind: kind, position: grid.center(for: blastCoord))
-                        poppedPlacements.append(placement)
-                        poppedCoords.insert(blastCoord)
-                        blastedThisBomb.insert(blastCoord)
-                        if kind == .lightning && visitedLightning.insert(blastCoord).inserted {
-                            lightningQueue.append(blastCoord)
-                        } else if kind == .bomb && visitedBombs.insert(blastCoord).inserted {
-                            bombQueue.append(blastCoord)
-                        } else if case let .paint(c) = kind {
-                            paintTriggers.append((blastCoord, c))
-                        } else if case .wood = kind {
-                            destroyedWood.append(placement)
-                        } else if kind == .cloud {
-                            dissipatedClouds.append(placement)
-                        }
-                    }
-                }
-                for adj in grid.adjacentLightningCoords(around: blastedThisBomb) where visitedLightning.insert(adj).inserted {
-                    lightningQueue.append(adj)
-                }
-                for adj in grid.adjacentBombCoords(around: blastedThisBomb) where visitedBombs.insert(adj).inserted {
-                    bombQueue.append(adj)
-                }
-            }
-
-            while !lightningQueue.isEmpty {
-                let lCoord = lightningQueue.removeFirst()
-                lightningRows.insert(lCoord.row)
-                var clearedThisRow = Set<HexCoord>()
-                for rowCoord in grid.lightningRowCoords(for: lCoord).sorted() {
-                    if let kind = grid.remove(at: rowCoord) {
-                        let placement = BubblePlacement(coord: rowCoord, kind: kind, position: grid.center(for: rowCoord))
-                        poppedPlacements.append(placement)
-                        poppedCoords.insert(rowCoord)
-                        clearedThisRow.insert(rowCoord)
-                        if kind == .bomb && visitedBombs.insert(rowCoord).inserted {
-                            bombQueue.append(rowCoord)
-                        } else if case let .paint(c) = kind {
-                            paintTriggers.append((rowCoord, c))
-                        } else if case .wood = kind {
-                            destroyedWood.append(placement)
-                        } else if kind == .cloud {
-                            dissipatedClouds.append(placement)
-                        }
-                    }
-                }
-                for adj in grid.adjacentLightningCoords(around: clearedThisRow) where visitedLightning.insert(adj).inserted {
-                    lightningQueue.append(adj)
-                }
-                for adj in grid.adjacentBombCoords(around: clearedThisRow) where visitedBombs.insert(adj).inserted {
-                    bombQueue.append(adj)
-                }
-            }
-        }
-
-        // Step 3b: Dissipate .cloud anchors touched directly or adjacent to pops.
-        for cCoord in grid.adjacentCloudCoords(around: triggerSeeds) {
-            if let kind = grid.remove(at: cCoord) {
-                dissipatedClouds.append(BubblePlacement(coord: cCoord, kind: kind, position: grid.center(for: cCoord)))
-            }
-        }
-
-        // Step 3c: Damage .wood touched directly by the shot OR adjacent to popped cells (once per wood block per shot).
-        var woodTargets = Set<HexCoord>()
-        for n in directNeighbors {
-            if case .wood = grid.bubble(at: n) { woodTargets.insert(n) }
-        }
-        if !poppedCoords.isEmpty {
-            for coord in grid.adjacentCoords(around: poppedCoords, matching: { if case .wood = $0 { return true }; return false }) {
-                woodTargets.insert(coord)
-            }
-        }
-        if !woodTargets.isEmpty {
-            let woodResult = grid.damageWood(at: woodTargets)
-            crackedWood.append(contentsOf: woodResult.cracked)
-            destroyedWood.append(contentsOf: woodResult.destroyed)
-        }
-
-        // Step 3d: Apply Paint splashes from popped Paint bubbles (preserving freshly shed Duo inner colors).
-        let shedDuoCoords = Set(shedDuo.map(\.coord))
-        var paintSplashed: [BubblePlacement] = []
-        for (pCoord, pColor) in paintTriggers {
-            for placement in grid.applyPaintSplash(from: pCoord, color: pColor) {
-                if shedDuoCoords.contains(placement.coord) {
-                    if let orig = shedDuo.first(where: { $0.coord == placement.coord }) {
-                        grid.set(orig.kind, at: orig.coord)
-                    }
-                } else {
-                    paintSplashed.append(placement)
-                }
-            }
-        }
-
-        // Step 3e: Crack adjacent Ice bubbles when anything popped.
-        var crackedPlacements: [BubblePlacement] = []
-        if !poppedCoords.isEmpty {
-            let crackedCoords = grid.crackAdjacentIce(around: poppedCoords)
-            crackedPlacements = crackedCoords.compactMap { coord in
-                guard let kind = grid.bubble(at: coord) else { return nil }
-                return BubblePlacement(coord: coord, kind: kind, position: grid.center(for: coord))
-            }
-        }
+        let resolved = resolveExplosionsAndAdjacencies(
+            initialPopped: initialPopped,
+            initialShedDuo: shedDuo,
+            directNeighbors: directNeighbors,
+            snapCoord: snapCoord,
+            initialBombQueue: initialBombQueue,
+            initialLightningQueue: [],
+            initialBombDetonated: initialBombDetonated
+        )
 
         return finalizeResolution(
             snapCoord: snapCoord,
             didSnap: true,
             snapKind: projectile.kind,
             snapPosition: snapPosition,
-            bombDetonated: bombDetonated,
+            bombDetonated: resolved.bombDetonated,
             fireballPierced: false,
             beamKindFired: nil,
             beamOrigin: nil,
             beamEndpoint: nil,
             bouncedDuringFlight: projectile.bouncedDuringFlight,
-            poppedPlacements: poppedPlacements,
-            crackedPlacements: crackedPlacements,
-            crackedWood: crackedWood,
-            destroyedWood: destroyedWood,
-            dissipatedClouds: dissipatedClouds,
+            poppedPlacements: resolved.poppedPlacements,
+            crackedPlacements: resolved.crackedPlacements,
+            crackedWood: resolved.crackedWood,
+            destroyedWood: resolved.destroyedWood,
+            dissipatedClouds: resolved.dissipatedClouds,
             blackHoleSwallowed: false,
             blackHoleCoord: nil,
-            paintSplashed: paintSplashed,
+            paintSplashed: resolved.paintSplashed,
             shedDuo: shedDuo,
-            lightningRows: lightningRows.sorted(),
+            lightningRows: resolved.lightningRows.sorted(),
             countTowardCharge: true
         )
     }
@@ -1229,10 +1224,6 @@ public struct GameEngine: Equatable, Sendable {
             comboCount = 0
         }
         if countTowardCharge {
-            let clearedBubbles = poppedPlacements.count + droppedPlacements.count
-            if clearedBubbles > 0 {
-                comboCharge = min(beamChargeThreshold, comboCharge + clearedBubbles)
-            }
             if !droppedPlacements.isEmpty {
                 dropBombCharge = min(dropBombThreshold, dropBombCharge + droppedPlacements.count)
                 if dropBombCharge >= dropBombThreshold {
@@ -1241,12 +1232,17 @@ public struct GameEngine: Equatable, Sendable {
             }
             if didPop {
                 popStreakCharge = min(beamStreakThreshold, popStreakCharge + 1)
+                comboCharge = popStreakCharge
                 if popStreakCharge >= beamStreakThreshold {
                     freeBeamReady = true
                 }
             } else if !freeBeamReady {
                 popStreakCharge = 0
+                comboCharge = 0
             }
+        } else if beamKindFired != nil && !didPop && !lastFiredBoosterWasFree && !freeBeamReady {
+            popStreakCharge = 0
+            comboCharge = 0
         }
 
         let multiplier = Self.comboMultiplier(forCombo: max(1, comboCount))
@@ -1263,9 +1259,9 @@ public struct GameEngine: Equatable, Sendable {
             : rawDropBonus
         let scoreAwarded = basePopScore + bankShotBonus + dropBonus + bucketBonus
 
-        score += scoreAwarded
-        poppedCount += poppedPlacements.count
-        droppedCount += droppedPlacements.count
+        score = SaveBounds.satAdd(score, scoreAwarded, limit: SaveBounds.maxScore)
+        poppedCount = SaveBounds.satAdd(poppedCount, poppedPlacements.count, limit: SaveBounds.maxCounter)
+        droppedCount = SaveBounds.satAdd(droppedCount, droppedPlacements.count, limit: SaveBounds.maxCounter)
 
         // Record pre-ceiling-drop visual Y for each zapped lightning row so beam aligns with pops.
         let preDropCeilingOffset = grid.ceilingDropOffset
@@ -1273,12 +1269,18 @@ public struct GameEngine: Equatable, Sendable {
             Double($0 + preDropCeilingOffset) * HexGrid.rowHeight + HexGrid.bubbleRadius
         }
 
-        // Permanently mark any popped or dropped lantern targets as freed (never resurrected by later snaps).
+        // Permanently mark any removed lantern targets as freed (popped, dropped, cloud-dissipated, or wood-destroyed).
         if !remainingLanternCoords.isEmpty {
             for placement in poppedPlacements {
                 remainingLanternCoords.remove(placement.coord)
             }
             for placement in droppedPlacements {
+                remainingLanternCoords.remove(placement.coord)
+            }
+            for placement in dissipatedClouds {
+                remainingLanternCoords.remove(placement.coord)
+            }
+            for placement in destroyedWood {
                 remainingLanternCoords.remove(placement.coord)
             }
         }
@@ -1287,20 +1289,20 @@ public struct GameEngine: Equatable, Sendable {
         var movesDelta = 0
         for p in poppedPlacements {
             if case let .plusMoves(_, n) = p.kind {
-                movesDelta += n
+                movesDelta += SaveBounds.clamp(n, min: 1, max: SaveBounds.maxMoveModifier)
             } else if case let .minusMoves(_, n) = p.kind {
-                movesDelta -= n
+                movesDelta -= SaveBounds.clamp(n, min: 1, max: SaveBounds.maxMoveModifier)
             }
         }
         for d in droppedPlacements {
             if case let .plusMoves(_, n) = d.kind {
-                movesDelta += n
+                movesDelta += SaveBounds.clamp(n, min: 1, max: SaveBounds.maxMoveModifier)
             }
         }
         if movesDelta != 0 {
             switch mode {
             case .puzzle, .daily:
-                remainingShots = max(0, remainingShots + movesDelta)
+                remainingShots = SaveBounds.clamp(remainingShots + movesDelta, min: 0, max: SaveBounds.maxShotCount)
             case .endless:
                 break
             }
@@ -1346,7 +1348,7 @@ public struct GameEngine: Equatable, Sendable {
                     }
                 }
                 remainingShotBonus = finaleShotCount * 500 + finaleBasketSum
-                score += remainingShotBonus
+                score = SaveBounds.satAdd(score, remainingShotBonus, limit: SaveBounds.maxScore)
                 remainingShots = 0
                 updateCameraAfterShot()
                 status = .won
@@ -1392,7 +1394,7 @@ public struct GameEngine: Equatable, Sendable {
 
             updateCameraAfterShot()
 
-            let snapOverflow = !didSnap && !fireballPierced && beamKindFired == nil && !blackHoleSwallowed
+            let snapOverflow = !didSnap && !fireballPierced && beamKindFired == nil && !blackHoleSwallowed && snapKind != .lightning
             if outOfShots || snapOverflow || hasReachedDangerLine {
                 status = .lost
             } else {

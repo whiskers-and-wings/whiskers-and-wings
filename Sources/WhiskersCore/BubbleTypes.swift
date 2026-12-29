@@ -63,6 +63,29 @@ public enum TrayBoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
     }
 }
 
+public enum SaveBounds {
+    public static let maxStageId = 100_000
+    public static let maxScore = 100_000_000
+    public static let maxShotCount = 500
+    public static let maxShotsFired = 10_000
+    public static let maxBoosterStock = 999
+    public static let maxFailureCount = 999
+    public static let maxCounter = 1_000_000
+    public static let maxGridRow = 64
+    public static let maxCeilingDropOffset = 64
+    public static let maxMoveModifier = 10
+
+    public static func clamp(_ value: Int, min lo: Int, max hi: Int) -> Int {
+        Swift.min(hi, Swift.max(lo, value))
+    }
+
+    public static func satAdd(_ lhs: Int, _ rhs: Int, limit: Int) -> Int {
+        let a = clamp(lhs, min: 0, max: limit)
+        let b = clamp(rhs, min: 0, max: limit)
+        return (a >= limit - b) ? limit : (a + b)
+    }
+}
+
 public struct BoosterInventory: Equatable, Codable, Sendable {
     public var bomb: Int
     public var rainbow: Int
@@ -70,18 +93,18 @@ public struct BoosterInventory: Equatable, Codable, Sendable {
     public var beam: Int
 
     public init(bomb: Int = 3, rainbow: Int = 3, rowLightning: Int = 3, beam: Int = 3) {
-        self.bomb = max(0, bomb)
-        self.rainbow = max(0, rainbow)
-        self.rowLightning = max(0, rowLightning)
-        self.beam = max(0, beam)
+        self.bomb = SaveBounds.clamp(bomb, min: 0, max: SaveBounds.maxBoosterStock)
+        self.rainbow = SaveBounds.clamp(rainbow, min: 0, max: SaveBounds.maxBoosterStock)
+        self.rowLightning = SaveBounds.clamp(rowLightning, min: 0, max: SaveBounds.maxBoosterStock)
+        self.beam = SaveBounds.clamp(beam, min: 0, max: SaveBounds.maxBoosterStock)
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.bomb = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bomb)) ?? 3)
-        self.rainbow = max(0, (try? c.decodeIfPresent(Int.self, forKey: .rainbow)) ?? 3)
-        self.rowLightning = max(0, (try? c.decodeIfPresent(Int.self, forKey: .rowLightning)) ?? 3)
-        self.beam = max(0, (try? c.decodeIfPresent(Int.self, forKey: .beam)) ?? 3)
+        self.bomb = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .bomb)) ?? 3, min: 0, max: SaveBounds.maxBoosterStock)
+        self.rainbow = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .rainbow)) ?? 3, min: 0, max: SaveBounds.maxBoosterStock)
+        self.rowLightning = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .rowLightning)) ?? 3, min: 0, max: SaveBounds.maxBoosterStock)
+        self.beam = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .beam)) ?? 3, min: 0, max: SaveBounds.maxBoosterStock)
     }
 
     public func count(for kind: TrayBoosterKind) -> Int {
@@ -96,10 +119,10 @@ public struct BoosterInventory: Equatable, Codable, Sendable {
     public mutating func add(_ count: Int, for kind: TrayBoosterKind) {
         guard count > 0 else { return }
         switch kind {
-        case .bomb: bomb += count
-        case .rainbow: rainbow += count
-        case .rowLightning: rowLightning += count
-        case .beam: beam += count
+        case .bomb: bomb = SaveBounds.satAdd(bomb, count, limit: SaveBounds.maxBoosterStock)
+        case .rainbow: rainbow = SaveBounds.satAdd(rainbow, count, limit: SaveBounds.maxBoosterStock)
+        case .rowLightning: rowLightning = SaveBounds.satAdd(rowLightning, count, limit: SaveBounds.maxBoosterStock)
+        case .beam: beam = SaveBounds.satAdd(beam, count, limit: SaveBounds.maxBoosterStock)
         }
     }
 
@@ -175,6 +198,19 @@ public enum BubbleKind: Equatable, Hashable, Codable, Sendable {
     case paint(BubbleColor)
     case plusMoves(BubbleColor, Int)
     case minusMoves(BubbleColor, Int)
+
+    public func sanitizedForSave() -> BubbleKind {
+        switch self {
+        case let .wood(hits):
+            return .wood(hits: SaveBounds.clamp(hits, min: 1, max: 2))
+        case let .plusMoves(color, n):
+            return .plusMoves(color, SaveBounds.clamp(n, min: 1, max: SaveBounds.maxMoveModifier))
+        case let .minusMoves(color, n):
+            return .minusMoves(color, SaveBounds.clamp(n, min: 1, max: SaveBounds.maxMoveModifier))
+        default:
+            return self
+        }
+    }
 
     /// Active matchable color for regular, chameleon, solid ghost, duo outer shell, paint, and move-modifier bubbles.
     /// Frozen `.ice`, faded `.ghost`, `.stone`, `.wood`, `.cloud`, and `.blackHole` return `nil`.
@@ -457,7 +493,7 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
         case .cloud:
             return "Cloud anchors hold up bubbles around them even off the ceiling. Clear the cloud to drop the island!"
         case .blackHole:
-            return "Active Black Holes swallow unmatched shots nearby. Switching holes turn dormant every other shot."
+            return "Regular shots landing beside an open Black Hole get swallowed before matching! Clear around it or use Bombs, Lightning, or Beams."
         case .ghost:
             return "Ghost bubbles alternate between solid and faded each shot. Match them when solid!"
         case .duo:
@@ -498,6 +534,7 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
     public let remainingLanternCoords: [HexCoord]
     public let superBeamAvailable: Bool
     public let equippedBooster: BoosterKind?
+    public let equippedBoosterFromInventory: Bool
     public let cameraTopRow: Double
     public let shotsRemaining: Int?
     public let bonusShotsAwarded: Int
@@ -529,6 +566,7 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         remainingLanternCoords: [HexCoord],
         superBeamAvailable: Bool = false,
         equippedBooster: BoosterKind? = nil,
+        equippedBoosterFromInventory: Bool = false,
         cameraTopRow: Double = 0.0,
         shotsRemaining: Int? = nil,
         bonusShotsAwarded: Int = 0,
@@ -542,26 +580,27 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.companionTrait = companionTrait
         self.grid = grid
         self.rng = rng
-        self.currentBubble = currentBubble
-        self.nextBubble = nextBubble
-        self.upcomingBubble = upcomingBubble
+        self.currentBubble = currentBubble.sanitizedForSave()
+        self.nextBubble = nextBubble.sanitizedForSave()
+        self.upcomingBubble = upcomingBubble?.sanitizedForSave()
         self.aimAngleRadians = aimAngleRadians
-        self.score = max(0, score)
-        self.comboCount = max(0, comboCount)
+        self.score = SaveBounds.clamp(score, min: 0, max: SaveBounds.maxScore)
+        self.comboCount = SaveBounds.clamp(comboCount, min: 0, max: SaveBounds.maxCounter)
         self.comboCharge = max(0, comboCharge)
-        self.shotsFired = max(0, shotsFired)
-        self.shotsUntilCeilingDrop = max(0, shotsUntilCeilingDrop)
-        self.missesUntilRowPush = max(0, missesUntilRowPush)
-        self.poppedCount = max(0, poppedCount)
-        self.droppedCount = max(0, droppedCount)
-        self.bankShotCount = max(0, bankShotCount)
-        self.endlessRowsPushed = max(0, endlessRowsPushed)
+        self.shotsFired = SaveBounds.clamp(shotsFired, min: 0, max: SaveBounds.maxShotsFired)
+        self.shotsUntilCeilingDrop = SaveBounds.clamp(shotsUntilCeilingDrop, min: 0, max: SaveBounds.maxShotCount)
+        self.missesUntilRowPush = SaveBounds.clamp(missesUntilRowPush, min: 0, max: SaveBounds.maxShotCount)
+        self.poppedCount = SaveBounds.clamp(poppedCount, min: 0, max: SaveBounds.maxCounter)
+        self.droppedCount = SaveBounds.clamp(droppedCount, min: 0, max: SaveBounds.maxCounter)
+        self.bankShotCount = SaveBounds.clamp(bankShotCount, min: 0, max: SaveBounds.maxCounter)
+        self.endlessRowsPushed = SaveBounds.clamp(endlessRowsPushed, min: 0, max: SaveBounds.maxCounter)
         self.remainingLanternCoords = remainingLanternCoords
         self.superBeamAvailable = superBeamAvailable
         self.equippedBooster = equippedBooster
+        self.equippedBoosterFromInventory = equippedBoosterFromInventory
         self.cameraTopRow = (cameraTopRow.isFinite && cameraTopRow >= 0.0) ? cameraTopRow : 0.0
-        self.shotsRemaining = shotsRemaining.map { max(0, $0) }
-        self.bonusShotsAwarded = max(0, bonusShotsAwarded)
+        self.shotsRemaining = shotsRemaining.map { SaveBounds.clamp($0, min: 0, max: SaveBounds.maxShotCount) }
+        self.bonusShotsAwarded = SaveBounds.clamp(bonusShotsAwarded, min: 0, max: SaveBounds.maxShotCount)
         self.dropBombCharge = max(0, dropBombCharge)
         self.popStreakCharge = max(0, popStreakCharge)
         self.freeBombReady = freeBombReady
@@ -575,13 +614,13 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.companionTrait = try c.decodeIfPresent(CompanionTrait.self, forKey: .companionTrait)
         self.grid = try c.decode(HexGrid.self, forKey: .grid)
         self.rng = try c.decode(DeterministicRNG.self, forKey: .rng)
-        self.currentBubble = try c.decode(BubbleKind.self, forKey: .currentBubble)
-        self.nextBubble = try c.decode(BubbleKind.self, forKey: .nextBubble)
-        self.upcomingBubble = try c.decodeIfPresent(BubbleKind.self, forKey: .upcomingBubble)
+        self.currentBubble = (try c.decode(BubbleKind.self, forKey: .currentBubble)).sanitizedForSave()
+        self.nextBubble = (try c.decode(BubbleKind.self, forKey: .nextBubble)).sanitizedForSave()
+        self.upcomingBubble = (try c.decodeIfPresent(BubbleKind.self, forKey: .upcomingBubble))?.sanitizedForSave()
         self.aimAngleRadians = try c.decode(Double.self, forKey: .aimAngleRadians)
         self.score = try c.decode(Int.self, forKey: .score)
         self.comboCount = try c.decode(Int.self, forKey: .comboCount)
-        self.comboCharge = try c.decode(Int.self, forKey: .comboCharge)
+        let rawComboCharge = try c.decode(Int.self, forKey: .comboCharge)
         self.shotsFired = try c.decode(Int.self, forKey: .shotsFired)
         self.shotsUntilCeilingDrop = try c.decode(Int.self, forKey: .shotsUntilCeilingDrop)
         self.missesUntilRowPush = try c.decode(Int.self, forKey: .missesUntilRowPush)
@@ -592,25 +631,66 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.remainingLanternCoords = try c.decode([HexCoord].self, forKey: .remainingLanternCoords)
         self.superBeamAvailable = (try? c.decodeIfPresent(Bool.self, forKey: .superBeamAvailable)) ?? false
         self.equippedBooster = try? c.decodeIfPresent(BoosterKind.self, forKey: .equippedBooster)
+        self.equippedBoosterFromInventory = (try? c.decodeIfPresent(Bool.self, forKey: .equippedBoosterFromInventory)) ?? false
         self.cameraTopRow = (try? c.decodeIfPresent(Double.self, forKey: .cameraTopRow)) ?? 0.0
-        self.dropBombCharge = max(0, (try? c.decodeIfPresent(Int.self, forKey: .dropBombCharge)) ?? 0)
-        self.popStreakCharge = max(0, (try? c.decodeIfPresent(Int.self, forKey: .popStreakCharge)) ?? 0)
+        self.dropBombCharge = (try? c.decodeIfPresent(Int.self, forKey: .dropBombCharge)) ?? 0
         self.freeBombReady = (try? c.decodeIfPresent(Bool.self, forKey: .freeBombReady)) ?? false
-        self.freeBeamReady = (try? c.decodeIfPresent(Bool.self, forKey: .freeBeamReady)) ?? false
-        let decodedBonus = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bonusShotsAwarded)) ?? 0)
-        self.bonusShotsAwarded = decodedBonus
-        if let explicitRemaining = try? c.decodeIfPresent(Int.self, forKey: .shotsRemaining) {
-            self.shotsRemaining = max(0, explicitRemaining)
+
+        let hasModernBeam = c.contains(.freeBeamReady) || c.contains(.popStreakCharge)
+        if hasModernBeam {
+            self.popStreakCharge = (try? c.decodeIfPresent(Int.self, forKey: .popStreakCharge)) ?? 0
+            self.freeBeamReady = (try? c.decodeIfPresent(Bool.self, forKey: .freeBeamReady)) ?? false
+            self.comboCharge = rawComboCharge
         } else {
+            let legacyThreshold = (self.companionTrait == .fasterFireball) ? 14 : 18
+            let streakThreshold = (self.companionTrait == .fasterFireball)
+                ? GameEngine.fasterBeamStreakThreshold
+                : GameEngine.beamStreakThresholdDefault
+            if rawComboCharge == legacyThreshold {
+                self.freeBeamReady = true
+                self.popStreakCharge = streakThreshold
+                self.comboCharge = streakThreshold
+            } else if rawComboCharge >= 0 && rawComboCharge < legacyThreshold {
+                let mapped = min(streakThreshold - 1, (rawComboCharge * streakThreshold) / legacyThreshold)
+                self.freeBeamReady = false
+                self.popStreakCharge = mapped
+                self.comboCharge = mapped
+            } else {
+                // Preserve out-of-range comboCharge so SavedRunSnapshot.decode rejects tampered payloads.
+                self.freeBeamReady = false
+                self.popStreakCharge = 0
+                self.comboCharge = rawComboCharge
+            }
+        }
+
+        let rawBonus = (try? c.decodeIfPresent(Int.self, forKey: .bonusShotsAwarded)) ?? 0
+        self.bonusShotsAwarded = SaveBounds.clamp(rawBonus, min: 0, max: SaveBounds.maxShotCount)
+
+        if c.contains(.shotsRemaining) {
+            self.shotsRemaining = try c.decodeIfPresent(Int.self, forKey: .shotsRemaining)
+        } else {
+            // Legacy v0.4.0 snapshot migration: compute with already-clamped values so decode never traps.
+            let safeFired = SaveBounds.clamp(self.shotsFired, min: 0, max: SaveBounds.maxShotsFired)
+            let safeBonus = self.bonusShotsAwarded
+            let traitBonus = (self.companionTrait == .extraCeilingShot) ? 2 : 0
             switch self.mode {
             case let .puzzle(stageId):
-                let budget = StageCatalog.stage(id: stageId)?.shotBudget ?? 0
-                let traitBonus = (self.companionTrait == .extraCeilingShot) ? 2 : 0
-                self.shotsRemaining = max(0, budget + traitBonus + decodedBonus - self.shotsFired)
+                guard stageId >= 1, stageId <= SaveBounds.maxStageId, let stage = StageCatalog.stage(id: stageId) else {
+                    self.shotsRemaining = nil
+                    break
+                }
+                if case let .shotLimit(maxShots) = stage.objective {
+                    self.shotsRemaining = SaveBounds.clamp(maxShots - safeFired, min: 0, max: SaveBounds.maxShotCount)
+                } else {
+                    let safeBudget = SaveBounds.clamp(stage.shotBudget, min: 0, max: SaveBounds.maxShotCount)
+                    let remaining = safeBudget + traitBonus + safeBonus - safeFired
+                    self.shotsRemaining = SaveBounds.clamp(max(10, remaining), min: 0, max: SaveBounds.maxShotCount)
+                }
             case let .daily(dateKey, _):
-                let budget = DailyChallenge.stage(forDateKey: dateKey).shotBudget
-                let traitBonus = (self.companionTrait == .extraCeilingShot) ? 2 : 0
-                self.shotsRemaining = max(0, budget + traitBonus + decodedBonus - self.shotsFired)
+                let stage = DailyChallenge.stage(forDateKey: dateKey)
+                let safeBudget = SaveBounds.clamp(stage.shotBudget, min: 0, max: SaveBounds.maxShotCount)
+                let remaining = safeBudget + traitBonus + safeBonus - safeFired
+                self.shotsRemaining = SaveBounds.clamp(max(10, remaining), min: 0, max: SaveBounds.maxShotCount)
             case .endless:
                 self.shotsRemaining = nil
             }
@@ -668,34 +748,63 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         guard let data, let decoded = try? JSONDecoder().decode(SavedRunSnapshot.self, from: data) else {
             return nil
         }
-        let chargeThreshold = (decoded.companionTrait == .fasterFireball)
-            ? GameEngine.fasterBeamChargeThreshold
-            : GameEngine.beamChargeThreshold
+        guard decoded.grid.ceilingDropOffset >= 0,
+              decoded.grid.ceilingDropOffset <= SaveBounds.maxCeilingDropOffset,
+              !decoded.grid.cells.isEmpty,
+              decoded.grid.cells.keys.allSatisfy({ $0.row >= 0 && $0.row <= SaveBounds.maxGridRow && decoded.grid.isValidCoord($0) })
+        else {
+            return nil
+        }
+        let streakThreshold = (decoded.companionTrait == .fasterFireball)
+            ? GameEngine.fasterBeamStreakThreshold
+            : GameEngine.beamStreakThresholdDefault
+        let dropThreshold = (decoded.companionTrait == .avalancheBonus)
+            ? GameEngine.fasterDropBombThreshold
+            : GameEngine.dropBombThresholdDefault
         let maxCameraTop = Double(max(0, decoded.grid.lowestVisualRow() ?? 0))
         guard decoded.shotsFired >= 1,
+              decoded.shotsFired <= SaveBounds.maxShotsFired,
+              decoded.bonusShotsAwarded >= 0,
+              decoded.bonusShotsAwarded <= SaveBounds.maxShotCount,
               decoded.score >= 0,
+              decoded.score <= SaveBounds.maxScore,
               decoded.comboCount >= 0,
+              decoded.comboCount <= SaveBounds.maxCounter,
               decoded.comboCharge >= 0,
-              decoded.comboCharge <= chargeThreshold,
+              decoded.comboCharge <= streakThreshold,
+              decoded.popStreakCharge >= 0,
+              decoded.popStreakCharge <= streakThreshold,
+              decoded.dropBombCharge >= 0,
+              decoded.dropBombCharge <= dropThreshold,
               decoded.shotsUntilCeilingDrop >= 0,
+              decoded.shotsUntilCeilingDrop <= SaveBounds.maxShotCount,
               decoded.missesUntilRowPush >= 0,
+              decoded.missesUntilRowPush <= SaveBounds.maxShotCount,
               decoded.poppedCount >= 0,
+              decoded.poppedCount <= SaveBounds.maxCounter,
               decoded.droppedCount >= 0,
+              decoded.droppedCount <= SaveBounds.maxCounter,
               decoded.bankShotCount >= 0,
+              decoded.bankShotCount <= SaveBounds.maxCounter,
               decoded.endlessRowsPushed >= 0,
+              decoded.endlessRowsPushed <= SaveBounds.maxCounter,
               decoded.aimAngleRadians.isFinite,
               decoded.cameraTopRow.isFinite,
               decoded.cameraTopRow >= 0,
               decoded.cameraTopRow <= maxCameraTop,
               decoded.cameraTopRow == floor(decoded.cameraTopRow),
-              !decoded.grid.cells.isEmpty,
               !decoded.grid.hasReachedDangerLine(cameraTopRow: decoded.cameraTopRow)
         else {
             return nil
         }
+        if let remaining = decoded.shotsRemaining {
+            guard remaining >= 0, remaining <= SaveBounds.maxShotCount else { return nil }
+        }
         switch decoded.equippedBooster {
         case .beam:
-            guard decoded.comboCharge >= chargeThreshold || decoded.freeBeamReady else { return nil }
+            if !decoded.equippedBoosterFromInventory {
+                guard decoded.freeBeamReady || decoded.popStreakCharge >= streakThreshold else { return nil }
+            }
         case .superBeam:
             guard decoded.superBeamAvailable else { return nil }
         case .bomb, .rainbow, .rowLightning, nil:
@@ -703,11 +812,11 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         }
         switch decoded.mode {
         case let .puzzle(stageId):
-            guard let stage = StageCatalog.stage(id: stageId) else { return nil }
+            guard stageId >= 1, stageId <= SaveBounds.maxStageId, let stage = StageCatalog.stage(id: stageId) else { return nil }
             switch stage.objective {
             case let .shotLimit(maxShots):
                 let budget = decoded.shotsRemaining ?? max(0, maxShots - decoded.shotsFired)
-                guard decoded.shotsFired < maxShots || budget > 0 else { return nil }
+                guard budget > 0 else { return nil }
             case .rescueLanterns:
                 guard !decoded.remainingLanternCoords.isEmpty,
                       decoded.remainingLanternCoords.allSatisfy({ decoded.grid.cells[$0] != nil })
@@ -808,6 +917,7 @@ public struct AimGuide: Equatable, Sendable {
     public let predictedBeamCoords: Set<HexCoord>
     public let predictedBlastCoords: Set<HexCoord>
     public let predictedRowCoords: Set<HexCoord>
+    public let predictedLightningRow: Int?
     public let beamEndpoint: Point2D?
 
     public init(
@@ -818,6 +928,7 @@ public struct AimGuide: Equatable, Sendable {
         predictedBeamCoords: Set<HexCoord> = [],
         predictedBlastCoords: Set<HexCoord> = [],
         predictedRowCoords: Set<HexCoord> = [],
+        predictedLightningRow: Int? = nil,
         beamEndpoint: Point2D? = nil
     ) {
         self.points = points
@@ -827,6 +938,7 @@ public struct AimGuide: Equatable, Sendable {
         self.predictedBeamCoords = predictedBeamCoords
         self.predictedBlastCoords = predictedBlastCoords
         self.predictedRowCoords = predictedRowCoords
+        self.predictedLightningRow = predictedLightningRow
         self.beamEndpoint = beamEndpoint
     }
 }
@@ -1058,8 +1170,8 @@ public struct StageRecord: Equatable, Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rawScore = (try? c.decodeIfPresent(Int.self, forKey: .bestScore)) ?? 0
         let rawStars = (try? c.decodeIfPresent(Int.self, forKey: .stars)) ?? 0
-        self.bestScore = max(0, rawScore)
-        self.stars = min(3, max(0, rawStars))
+        self.bestScore = SaveBounds.clamp(rawScore, min: 0, max: SaveBounds.maxScore)
+        self.stars = SaveBounds.clamp(rawStars, min: 0, max: 3)
     }
 }
 
@@ -1091,34 +1203,34 @@ public struct PlayerStats: Equatable, Codable, Sendable {
         maxComboEver: Int = 0,
         totalShotsFired: Int = 0
     ) {
-        self.totalPops = max(0, totalPops)
-        self.totalDrops = max(0, totalDrops)
-        self.maxSingleDrop = max(0, maxSingleDrop)
-        self.totalBankShots = max(0, totalBankShots)
-        self.maxBankShotsInRun = max(0, maxBankShotsInRun)
-        self.totalIceCracked = max(0, totalIceCracked)
-        self.totalLightningRowsCleared = max(0, totalLightningRowsCleared)
-        self.maxLightningChain = max(0, maxLightningChain)
-        self.centerBucketHits = max(0, centerBucketHits)
-        self.totalFireballsUsed = max(0, totalFireballsUsed)
-        self.maxComboEver = max(0, maxComboEver)
-        self.totalShotsFired = max(0, totalShotsFired)
+        self.totalPops = SaveBounds.clamp(totalPops, min: 0, max: SaveBounds.maxCounter)
+        self.totalDrops = SaveBounds.clamp(totalDrops, min: 0, max: SaveBounds.maxCounter)
+        self.maxSingleDrop = SaveBounds.clamp(maxSingleDrop, min: 0, max: SaveBounds.maxCounter)
+        self.totalBankShots = SaveBounds.clamp(totalBankShots, min: 0, max: SaveBounds.maxCounter)
+        self.maxBankShotsInRun = SaveBounds.clamp(maxBankShotsInRun, min: 0, max: SaveBounds.maxCounter)
+        self.totalIceCracked = SaveBounds.clamp(totalIceCracked, min: 0, max: SaveBounds.maxCounter)
+        self.totalLightningRowsCleared = SaveBounds.clamp(totalLightningRowsCleared, min: 0, max: SaveBounds.maxCounter)
+        self.maxLightningChain = SaveBounds.clamp(maxLightningChain, min: 0, max: SaveBounds.maxCounter)
+        self.centerBucketHits = SaveBounds.clamp(centerBucketHits, min: 0, max: SaveBounds.maxCounter)
+        self.totalFireballsUsed = SaveBounds.clamp(totalFireballsUsed, min: 0, max: SaveBounds.maxCounter)
+        self.maxComboEver = SaveBounds.clamp(maxComboEver, min: 0, max: SaveBounds.maxCounter)
+        self.totalShotsFired = SaveBounds.clamp(totalShotsFired, min: 0, max: SaveBounds.maxCounter)
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.totalPops = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalPops)) ?? 0)
-        self.totalDrops = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalDrops)) ?? 0)
-        self.maxSingleDrop = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxSingleDrop)) ?? 0)
-        self.totalBankShots = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalBankShots)) ?? 0)
-        self.maxBankShotsInRun = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxBankShotsInRun)) ?? 0)
-        self.totalIceCracked = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalIceCracked)) ?? 0)
-        self.totalLightningRowsCleared = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalLightningRowsCleared)) ?? 0)
-        self.maxLightningChain = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxLightningChain)) ?? 0)
-        self.centerBucketHits = max(0, (try? c.decodeIfPresent(Int.self, forKey: .centerBucketHits)) ?? 0)
-        self.totalFireballsUsed = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalFireballsUsed)) ?? 0)
-        self.maxComboEver = max(0, (try? c.decodeIfPresent(Int.self, forKey: .maxComboEver)) ?? 0)
-        self.totalShotsFired = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalShotsFired)) ?? 0)
+        self.totalPops = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalPops)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalDrops = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalDrops)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.maxSingleDrop = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .maxSingleDrop)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalBankShots = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalBankShots)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.maxBankShotsInRun = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .maxBankShotsInRun)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalIceCracked = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalIceCracked)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalLightningRowsCleared = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalLightningRowsCleared)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.maxLightningChain = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .maxLightningChain)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.centerBucketHits = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .centerBucketHits)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalFireballsUsed = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalFireballsUsed)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.maxComboEver = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .maxComboEver)) ?? 0, min: 0, max: SaveBounds.maxCounter)
+        self.totalShotsFired = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .totalShotsFired)) ?? 0, min: 0, max: SaveBounds.maxCounter)
     }
 }
 
@@ -1223,13 +1335,13 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rawStage = (try? c.decodeIfPresent(Int.self, forKey: .highestUnlockedStage)) ?? 1
-        self.highestUnlockedStage = max(1, rawStage)
+        var decodedStage = SaveBounds.clamp(rawStage, min: 1, max: SaveBounds.maxStageId)
 
         if let recordsContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .stageRecords) {
             var decodedRecords: [Int: StageRecord] = [:]
             for key in recordsContainer.allKeys {
                 if let stageId = Int(key.stringValue),
-                   stageId >= 1,
+                   stageId >= 1 && stageId <= SaveBounds.maxStageId,
                    let record = try? recordsContainer.decode(StageRecord.self, forKey: key) {
                     decodedRecords[stageId] = record
                 }
@@ -1237,26 +1349,32 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
             self.stageRecords = decodedRecords
         } else {
             let rawRecords = (try? c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords)) ?? [:]
-            self.stageRecords = rawRecords.filter { $0.key >= 1 }
+            self.stageRecords = rawRecords.filter { $0.key >= 1 && $0.key <= SaveBounds.maxStageId }
         }
 
-        self.endlessHighScore = max(0, (try? c.decodeIfPresent(Int.self, forKey: .endlessHighScore)) ?? 0)
+        // Legacy v0.4.0 migration: players who cleared Stage 30 while capped at 30 promote idempotently to 31.
+        if self.stageRecords[StageCatalog.curatedStageCount] != nil && decodedStage <= StageCatalog.curatedStageCount {
+            decodedStage = StageCatalog.curatedStageCount + 1
+        }
+        self.highestUnlockedStage = decodedStage
+
+        self.endlessHighScore = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .endlessHighScore)) ?? 0, min: 0, max: SaveBounds.maxScore)
         self.lastEndlessSeed = (try? c.decodeIfPresent(UInt64.self, forKey: .lastEndlessSeed)) ?? Self.defaultEndlessSeed
 
         if let dailyContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .dailyBestScores) {
             var decodedDaily: [String: Int] = [:]
             for key in dailyContainer.allKeys {
                 if let score = try? dailyContainer.decode(Int.self, forKey: key) {
-                    decodedDaily[key.stringValue] = max(0, score)
+                    decodedDaily[key.stringValue] = SaveBounds.clamp(score, min: 0, max: SaveBounds.maxScore)
                 }
             }
             self.dailyBestScores = decodedDaily
         } else {
             let rawDaily = (try? c.decodeIfPresent([String: Int].self, forKey: .dailyBestScores)) ?? [:]
-            self.dailyBestScores = rawDaily.mapValues { max(0, $0) }
+            self.dailyBestScores = rawDaily.mapValues { SaveBounds.clamp($0, min: 0, max: SaveBounds.maxScore) }
         }
 
-        self.dailyStreak = max(0, (try? c.decodeIfPresent(Int.self, forKey: .dailyStreak)) ?? 0)
+        self.dailyStreak = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .dailyStreak)) ?? 0, min: 0, max: SaveBounds.maxCounter)
         self.lastCompletedDailyKey = (try? c.decodeIfPresent(String.self, forKey: .lastCompletedDailyKey))
 
         let rawDailyFacts = Self.decodeLenientArray(Int.self, from: c, forKey: .unlockedDailyFactIds)
@@ -1272,23 +1390,28 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         let rawTipNames = Self.decodeLenientArray(String.self, from: c, forKey: .seenMechanicTips)
         self.seenMechanicTips = Set(rawTipNames.compactMap(MechanicTip.init(rawValue:)))
 
-        let rawWinStreak = max(0, (try? c.decodeIfPresent(Int.self, forKey: .stageWinStreak)) ?? 0)
+        let rawWinStreak = SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .stageWinStreak)) ?? 0, min: 0, max: SaveBounds.maxCounter)
         self.stageWinStreak = rawWinStreak
-        self.bestWinStreak = max(rawWinStreak, max(0, (try? c.decodeIfPresent(Int.self, forKey: .bestWinStreak)) ?? 0))
+        self.bestWinStreak = max(rawWinStreak, SaveBounds.clamp((try? c.decodeIfPresent(Int.self, forKey: .bestWinStreak)) ?? 0, min: 0, max: SaveBounds.maxCounter))
         self.boosterInventory = (try? c.decodeIfPresent(BoosterInventory.self, forKey: .boosterInventory)) ?? BoosterInventory()
         if let failContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .consecutiveFailuresByStage) {
             var decodedFails: [Int: Int] = [:]
             for key in failContainer.allKeys {
                 if let stageId = Int(key.stringValue),
+                   stageId >= 1 && stageId <= SaveBounds.maxStageId,
                    let count = try? failContainer.decode(Int.self, forKey: key),
                    count > 0 {
-                    decodedFails[stageId] = count
+                    decodedFails[stageId] = SaveBounds.clamp(count, min: 1, max: SaveBounds.maxFailureCount)
                 }
             }
             self.consecutiveFailuresByStage = decodedFails
         } else {
             let rawFails = (try? c.decodeIfPresent([Int: Int].self, forKey: .consecutiveFailuresByStage)) ?? [:]
-            self.consecutiveFailuresByStage = rawFails.filter { $0.value > 0 }
+            var clampedFails: [Int: Int] = [:]
+            for (k, v) in rawFails where k >= 1 && k <= SaveBounds.maxStageId && v > 0 {
+                clampedFails[k] = SaveBounds.clamp(v, min: 1, max: SaveBounds.maxFailureCount)
+            }
+            self.consecutiveFailuresByStage = clampedFails
         }
         let rawClearedComps = Self.decodeLenientArray(String.self, from: c, forKey: .clearedCompanionIds)
         self.clearedCompanionIds = Set(rawClearedComps)
@@ -1305,8 +1428,8 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
 
     public mutating func recordStageLoss(stageId: Int) {
         stageWinStreak = 0
-        guard stageId >= 1 else { return }
-        consecutiveFailuresByStage[stageId, default: 0] += 1
+        guard stageId >= 1 && stageId <= SaveBounds.maxStageId else { return }
+        consecutiveFailuresByStage[stageId] = SaveBounds.satAdd(consecutiveFailuresByStage[stageId] ?? 0, 1, limit: SaveBounds.maxFailureCount)
     }
 
     public func retryAssist(forStage stageId: Int) -> RetryAssistOffer? {
@@ -1385,42 +1508,42 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     }
 
     public mutating func recordShotResolution(_ resolution: ShotResolution, runBankShots: Int) {
-        stats.totalShotsFired += 1
-        stats.totalPops += resolution.popped.count
-        stats.totalDrops += resolution.dropped.count
-        stats.maxSingleDrop = max(stats.maxSingleDrop, resolution.dropped.count)
+        stats.totalShotsFired = SaveBounds.satAdd(stats.totalShotsFired, 1, limit: SaveBounds.maxCounter)
+        stats.totalPops = SaveBounds.satAdd(stats.totalPops, resolution.popped.count, limit: SaveBounds.maxCounter)
+        stats.totalDrops = SaveBounds.satAdd(stats.totalDrops, resolution.dropped.count, limit: SaveBounds.maxCounter)
+        stats.maxSingleDrop = max(stats.maxSingleDrop, SaveBounds.clamp(resolution.dropped.count, min: 0, max: SaveBounds.maxCounter))
         if resolution.bankShotMatch {
-            stats.totalBankShots += 1
+            stats.totalBankShots = SaveBounds.satAdd(stats.totalBankShots, 1, limit: SaveBounds.maxCounter)
         }
-        stats.maxBankShotsInRun = max(stats.maxBankShotsInRun, runBankShots)
-        stats.totalIceCracked += resolution.crackedIce.count
-        stats.totalLightningRowsCleared += resolution.lightningRows.count
-        stats.maxLightningChain = max(stats.maxLightningChain, resolution.lightningRows.count)
-        stats.centerBucketHits += resolution.bucketHits.filter { $0 == 2 }.count
+        stats.maxBankShotsInRun = max(stats.maxBankShotsInRun, SaveBounds.clamp(runBankShots, min: 0, max: SaveBounds.maxCounter))
+        stats.totalIceCracked = SaveBounds.satAdd(stats.totalIceCracked, resolution.crackedIce.count, limit: SaveBounds.maxCounter)
+        stats.totalLightningRowsCleared = SaveBounds.satAdd(stats.totalLightningRowsCleared, resolution.lightningRows.count, limit: SaveBounds.maxCounter)
+        stats.maxLightningChain = max(stats.maxLightningChain, SaveBounds.clamp(resolution.lightningRows.count, min: 0, max: SaveBounds.maxCounter))
+        stats.centerBucketHits = SaveBounds.satAdd(stats.centerBucketHits, resolution.bucketHits.filter { $0 == 2 }.count, limit: SaveBounds.maxCounter)
         if resolution.fireballPierced || resolution.beamKindFired != nil {
-            stats.totalFireballsUsed += 1
+            stats.totalFireballsUsed = SaveBounds.satAdd(stats.totalFireballsUsed, 1, limit: SaveBounds.maxCounter)
         }
-        stats.maxComboEver = max(stats.maxComboEver, resolution.comboCount)
+        stats.maxComboEver = max(stats.maxComboEver, SaveBounds.clamp(resolution.comboCount, min: 0, max: SaveBounds.maxCounter))
     }
 
     public func isStageUnlocked(_ stageId: Int, unlockAll: Bool) -> Bool {
-        if stageId < 1 { return false }
+        if stageId < 1 || stageId > SaveBounds.maxStageId { return false }
         if unlockAll { return true }
         return stageId <= highestUnlockedStage
     }
 
     public mutating func recordStageWin(stageId: Int, score: Int, stars: Int) {
-        guard stageId >= 1 else { return }
-        let clampedStars = min(3, max(1, stars))
+        guard stageId >= 1 && stageId <= SaveBounds.maxStageId else { return }
+        let clampedStars = SaveBounds.clamp(stars, min: 1, max: 3)
         let existing = stageRecords[stageId]
-        let bestScore = max(existing?.bestScore ?? 0, max(0, score))
+        let bestScore = max(existing?.bestScore ?? 0, SaveBounds.clamp(score, min: 0, max: SaveBounds.maxScore))
         let bestStars = max(existing?.stars ?? 0, clampedStars)
         stageRecords[stageId] = StageRecord(bestScore: bestScore, stars: bestStars)
         if stageId >= highestUnlockedStage {
-            highestUnlockedStage = stageId + 1
+            highestUnlockedStage = min(SaveBounds.maxStageId, stageId + 1)
         }
         consecutiveFailuresByStage.removeValue(forKey: stageId)
-        stageWinStreak += 1
+        stageWinStreak = SaveBounds.satAdd(stageWinStreak, 1, limit: SaveBounds.maxCounter)
         bestWinStreak = max(bestWinStreak, stageWinStreak)
     }
 

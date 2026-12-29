@@ -81,12 +81,12 @@ final class Stage2SanctuaryTests: XCTestCase {
         let rustyEngine = GameEngine(stageId: 1, seed: 77, companionTrait: .extraCeilingShot)
         XCTAssertEqual(rustyEngine.shotsUntilCeilingDrop, StageCatalog.stage(id: 1)!.shotsPerCeilingDrop + 1)
 
-        // 3. fasterFireball lowers beam charge threshold from 18 to 14
+        // 3. fasterFireball lowers beam streak threshold from 7 to 5
         var pipEngine = GameEngine(stageId: 1, seed: 77, companionTrait: .fasterFireball)
-        XCTAssertEqual(pipEngine.beamChargeThreshold, 14)
-        pipEngine.debugSetComboCharge(13)
+        XCTAssertEqual(pipEngine.beamChargeThreshold, 5)
+        pipEngine.debugSetComboCharge(4)
         XCTAssertFalse(pipEngine.beamReady)
-        pipEngine.debugSetComboCharge(14)
+        pipEngine.debugSetComboCharge(5)
         XCTAssertTrue(pipEngine.beamReady)
 
         // 4. upcomingBubble is deterministically populated and advances into nextBubble

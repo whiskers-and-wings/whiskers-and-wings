@@ -170,4 +170,155 @@ final class PersistenceTests: XCTestCase {
             XCTAssertEqual(GamePreferences.decode(from: p.encode()).packMilestoneChoice, choice)
         }
     }
+
+    func testSaveBoundsClampOrRejectExtremeIntValuesWithoutTrapping() throws {
+        // PlayerProgress Int.max and Int.min values clamp safely without crashing StageCatalog.
+        let extremeProgressJSON = Data("""
+        {
+          "highestUnlockedStage": \(Int.max),
+          "stageRecords": {
+            "\(Int.max)": { "bestScore": \(Int.max), "stars": 9 },
+            "30": { "bestScore": \(Int.max), "stars": 3 },
+            "1000": { "bestScore": 9000, "stars": 2 }
+          },
+          "endlessHighScore": \(Int.max),
+          "dailyBestScores": { "2026-12-29": \(Int.max) },
+          "dailyStreak": \(Int.max),
+          "stageWinStreak": \(Int.max),
+          "bestWinStreak": \(Int.min),
+          "boosterInventory": { "bomb": \(Int.max), "rainbow": \(Int.min), "rowLightning": \(SaveBounds.maxBoosterStock + 1), "beam": \(SaveBounds.maxBoosterStock) },
+          "consecutiveFailuresByStage": { "1": \(Int.max), "\(Int.max)": 5 },
+          "stats": { "totalPops": \(Int.max), "totalShotsFired": \(Int.min) }
+        }
+        """.utf8)
+        var extreme = PlayerProgress.decode(from: extremeProgressJSON)
+        XCTAssertEqual(extreme.highestUnlockedStage, SaveBounds.maxStageId)
+        XCTAssertNil(extreme.stageRecords[Int.max])
+        XCTAssertEqual(extreme.stageRecords[30]?.bestScore, SaveBounds.maxScore)
+        XCTAssertEqual(extreme.stageRecords[1000]?.bestScore, 9000)
+        XCTAssertEqual(extreme.boosterInventory.bomb, SaveBounds.maxBoosterStock)
+        XCTAssertEqual(extreme.boosterInventory.rainbow, 0)
+        XCTAssertEqual(extreme.boosterInventory.rowLightning, SaveBounds.maxBoosterStock)
+        XCTAssertEqual(extreme.boosterInventory.beam, SaveBounds.maxBoosterStock)
+        XCTAssertEqual(extreme.consecutiveFailuresByStage[1], SaveBounds.maxFailureCount)
+        XCTAssertEqual(extreme.stats.totalPops, SaveBounds.maxCounter)
+        XCTAssertEqual(extreme.stats.totalShotsFired, 0)
+
+        // recordStageWin and StageCatalog.stages(inChapter:) stay safe at boundaries.
+        extreme.recordStageWin(stageId: Int.max, score: Int.max, stars: 3)
+        extreme.recordStageLoss(stageId: SaveBounds.maxStageId)
+        XCTAssertFalse(StageCatalog.stages(inChapter: Int.max).isEmpty)
+        XCTAssertFalse(StageCatalog.stages(inChapter: Int.min).isEmpty)
+
+        // Legacy Stage 30 winner auto-promotes idempotently to 31 without extra streak or rewards.
+        let cleared30JSON = Data("""
+        {
+          "highestUnlockedStage": 30,
+          "stageRecords": { "30": { "bestScore": 12000, "stars": 3 } },
+          "stageWinStreak": 2
+        }
+        """.utf8)
+        let promoted = PlayerProgress.decode(from: cleared30JSON)
+        XCTAssertEqual(promoted.highestUnlockedStage, 31)
+        XCTAssertEqual(promoted.stageWinStreak, 2)
+        XCTAssertEqual(PlayerProgress.decode(from: promoted.encode()).highestUnlockedStage, 31)
+
+        // Unlocked-but-uncleared Stage 30 stays at 30.
+        let uncleared30 = PlayerProgress.decode(from: Data(#"{"highestUnlockedStage":30,"stageRecords":{"29":{"bestScore":9000,"stars":3}}}"#.utf8))
+        XCTAssertEqual(uncleared30.highestUnlockedStage, 30)
+
+        // SavedRunSnapshot extreme values return nil cleanly instead of trapping at launch.
+        var engine = GameEngine(stageId: 1, seed: 42)
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        for _ in 0..<240 {
+            if engine.step(dt: 1.0 / 60.0) != nil { break }
+        }
+        let baseData = try XCTUnwrap(engine.makeSnapshot()).encode()
+        let baseDict = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
+
+        var bonusOverflow = baseDict
+        bonusOverflow.removeValue(forKey: "shotsRemaining")
+        bonusOverflow["bonusShotsAwarded"] = Int.max
+        let decodedBonus = SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: bonusOverflow))
+        XCTAssertNotNil(decodedBonus)
+        XCTAssertEqual(decodedBonus?.bonusShotsAwarded, SaveBounds.maxShotCount)
+        XCTAssertLessThanOrEqual(decodedBonus?.shotsRemaining ?? 0, SaveBounds.maxShotCount)
+
+        for (key, value) in [
+            ("score", Int.max),
+            ("shotsRemaining", 9_000_000_000_000),
+            ("popStreakCharge", Int.max),
+            ("dropBombCharge", Int.max),
+            ("shotsFired", Int.max),
+            ("shotsRemaining", -1),
+        ] {
+            var bad = baseDict
+            bad[key] = value
+            XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: bad)), "Expected nil for \(key)=\(value)")
+        }
+        var badGrid = baseDict
+        var gridDict = badGrid["grid"] as! [String: Any]
+        gridDict["ceilingDropOffset"] = Int.max
+        badGrid["grid"] = gridDict
+        XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: badGrid)))
+
+        // Positive round-trip for stages 31, 200, and 1000.
+        for sid in [31, 200, 1000] {
+            var p = PlayerProgress(highestUnlockedStage: sid)
+            p.recordStageWin(stageId: sid, score: 15000, stars: 3)
+            let round = PlayerProgress.decode(from: p.encode())
+            XCTAssertEqual(round.highestUnlockedStage, sid + 1)
+            XCTAssertEqual(round.stageRecords[sid]?.bestScore, 15000)
+        }
+    }
+
+    func testLegacyV040LongPuzzleAndDailyRunsPreservePlayableCushion() throws {
+        let stage1 = StageCatalog.stage(id: 1)!
+        let grid = HexGrid(parityOffset: 0, ceilingDropOffset: 0, cells: stage1.layout)
+        let rng = DeterministicRNG(seed: 77)
+        let baseJSON: (String, Int) throws -> Data = { modeJSON, fired in
+            Data("""
+            {
+              "mode": \(modeJSON),
+              "endlessWorld": 0,
+              "grid": \(String(data: try JSONEncoder().encode(grid), encoding: .utf8)!),
+              "rng": \(String(data: try JSONEncoder().encode(rng), encoding: .utf8)!),
+              "currentBubble": { "color": { "_0": 0 } },
+              "nextBubble": { "color": { "_0": 1 } },
+              "aimAngleRadians": 1.5707963267948966,
+              "score": 800,
+              "comboCount": 1,
+              "comboCharge": 18,
+              "shotsFired": \(fired),
+              "shotsUntilCeilingDrop": 6,
+              "missesUntilRowPush": 0,
+              "poppedCount": 10,
+              "droppedCount": 0,
+              "bankShotCount": 0,
+              "endlessRowsPushed": 0,
+              "remainingLanternCoords": [],
+              "cameraTopRow": 8.0
+            }
+            """.utf8)
+        }
+
+        // Legacy Stage 1 run AT/PAST new 30-shot budget remains resumable with >= 10 cushion and migrates full Beam once.
+        let puzzleSnap = SavedRunSnapshot.decode(from: try baseJSON(#"{"puzzle":{"stageId":1}}"#, 30))
+        XCTAssertNotNil(puzzleSnap)
+        XCTAssertEqual(puzzleSnap?.shotsRemaining, 10)
+        XCTAssertTrue(puzzleSnap?.freeBeamReady ?? false)
+        XCTAssertEqual(puzzleSnap?.popStreakCharge, 7)
+
+        // Legacy Daily run at 36 shots remains resumable on today's date, rejected on stale date.
+        let dailyKey = "2026-12-29"
+        let dailySnap = SavedRunSnapshot.decode(from: try baseJSON(#"{"daily":{"dateKey":"2026-12-29","seed":123}}"#, 36), todayDateKey: dailyKey)
+        XCTAssertNotNil(dailySnap)
+        XCTAssertEqual(dailySnap?.shotsRemaining, 10)
+        XCTAssertNil(SavedRunSnapshot.decode(from: try baseJSON(#"{"daily":{"dateKey":"2026-12-28","seed":123}}"#, 10), todayDateKey: dailyKey))
+
+        // Exhausted Zen stage (Stage 4, maxShots = 46) still rejects.
+        let zenSnap = SavedRunSnapshot.decode(from: try baseJSON(#"{"puzzle":{"stageId":4}}"#, 46))
+        XCTAssertNil(zenSnap)
+    }
 }

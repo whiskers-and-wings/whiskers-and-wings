@@ -965,11 +965,14 @@ struct GameScreenView: View {
         let visitors = SanctuaryCatalog.animals.filter {
             appState.progress.isAnimalUnlocked($0.id, unlockAll: appState.preferences.unlockAllStages)
         }.count
+        let curatedStars = (1...StageCatalog.curatedStageCount).reduce(0) { sum, sid in
+            sum + (appState.progress.stageRecords[sid]?.stars ?? 0)
+        }
         return VStack(alignment: .leading, spacing: 4) {
             Text("All Three Sanctuaries Mastered")
                 .font(.system(.subheadline, design: .serif, weight: .bold))
                 .foregroundStyle(highlightText)
-            Text("\(appState.progress.totalStars)/90 Stars · \(visitors)/\(SanctuaryCatalog.animals.count) Sanctuary Visitors welcomed across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.")
+            Text("\(curatedStars)/90 Stars · \(visitors)/\(SanctuaryCatalog.animals.count) Sanctuary Visitors welcomed across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -6,6 +6,7 @@ import WhiskersCore
 public struct ContentView: View {
     @ObservedObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(appState: AppState) {
         self.appState = appState
@@ -38,6 +39,12 @@ public struct ContentView: View {
         #if os(macOS)
         .frame(minWidth: 340, minHeight: 540)
         #endif
+        .onAppear {
+            appState.reduceMotionEnabled = reduceMotion
+        }
+        .onChange(of: reduceMotion) { _, newValue in
+            appState.reduceMotionEnabled = newValue
+        }
         .alert(
             "Replace Saved Run?",
             isPresented: Binding(

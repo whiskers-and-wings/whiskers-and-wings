@@ -94,4 +94,13 @@ final class LevelSpecAndInfiniteTests: XCTestCase {
         // Stage field notes stay capped to 1...30
         XCTAssertFalse(roundTrip.isFactUnlocked(stageId: 31, unlockAll: true))
     }
+
+    func testStageCatalogRejectsSwappedOrNonContiguousCuratedPackIDs() throws {
+        let pack = try XCTUnwrap(LevelSpecLoader.loadBundledCuratedPack())
+        XCTAssertNotNil(StageCatalog.validateCuratedPack(pack))
+        var swapped = pack.levels
+        swapped.swapAt(0, 1)
+        let badPack = LevelPack(schemaVersion: 1, packId: "swapped", levels: swapped)
+        XCTAssertNil(StageCatalog.validateCuratedPack(badPack))
+    }
 }

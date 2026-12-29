@@ -301,7 +301,13 @@ public final class AppState: ObservableObject {
     var shakeTimeRemaining: Double = 0
     public var displayCameraTopRow: Double = 0.0
     var beamReadyPulseRemaining: Double = 0
-    var reduceMotionEnabled: Bool = false
+    var reduceMotionEnabled: Bool = false {
+        didSet {
+            if reduceMotionEnabled {
+                skipOpeningPan()
+            }
+        }
+    }
     var swapAnimElapsed: Double = -1.0
     var swapAnimDuration: Double = 0.18
     var swapFromCurrent: BubbleKind?
@@ -582,6 +588,20 @@ public final class AppState: ObservableObject {
             return
         }
         engine = GameEngine(snapshot: snapshot)
+        if engine.equippedBoosterFromInventory, let armed = engine.equippedBooster {
+            let trayKind: TrayBoosterKind? = {
+                switch armed {
+                case .bomb: return .bomb
+                case .rainbow: return .rainbow
+                case .rowLightning: return .rowLightning
+                case .beam: return .beam
+                case .superBeam: return nil
+                }
+            }()
+            if let trayKind, progress.boosterInventory.count(for: trayKind) <= 0 {
+                _ = engine.cancelBooster()
+            }
+        }
         selectedWorld = engine.worldTheme
         lastUnlockedFact = nil
         lastUnlockedAnimals = []
@@ -841,7 +861,7 @@ public final class AppState: ObservableObject {
     }
 
     public func advanceToNextStage() {
-        guard case let .puzzle(stageId) = engine.mode else {
+        guard case let .puzzle(stageId) = engine.mode, stageId < SaveBounds.maxStageId else {
             screen = .worldSelect
             return
         }
@@ -969,11 +989,13 @@ public final class AppState: ObservableObject {
 
     public func cancelBooster() {
         guard !isPaused else { return }
+        let previous = engine.equippedBooster
         if engine.cancelBooster() {
             aimGuideCache = nil
             emitSound(.swap)
             refreshBaselineCompanionMood()
-            announce("Beam cancelled. Returned to \(engine.currentBubble.accessibilityName).")
+            let label = previous?.displayName ?? "Booster"
+            announce("\(label) cancelled. Returned to \(engine.currentBubble.accessibilityName).")
         }
     }
 
@@ -1070,12 +1092,31 @@ public final class AppState: ObservableObject {
             displayCameraTopRow = engine.cameraTopRow
         }
         let equippedBooster = engine.equippedBooster
+        // Pre-flight funding guard: never launch an inventory-funded booster with zero stock.
+        if let armed = equippedBooster {
+            let funded: Bool
+            switch armed {
+            case .superBeam:
+                funded = engine.superBeamAvailable
+            case .bomb:
+                funded = engine.freeBombReady || progress.boosterInventory.bomb > 0
+            case .beam:
+                funded = engine.freeBeamReady || progress.boosterInventory.beam > 0
+            case .rainbow:
+                funded = progress.boosterInventory.rainbow > 0
+            case .rowLightning:
+                funded = progress.boosterInventory.rowLightning > 0
+            }
+            if !funded {
+                _ = engine.cancelBooster()
+                aimGuideCache = nil
+                announce("No \(armed.displayName) boosters left.")
+                syncSimulationEffectFlags()
+                return
+            }
+        }
         let isFireball = (equippedBooster == nil && engine.currentBubble == .fireball)
         if engine.fire() {
-            if let tray = engine.lastFiredTrayBooster, !engine.lastFiredBoosterWasFree {
-                _ = progress.consumeBooster(tray)
-                saveProgress()
-            }
             lastFrameDate = nil
             aimGuideCache = nil
             activeShotWasFireball = isFireball
@@ -1083,7 +1124,6 @@ public final class AppState: ObservableObject {
             projectileTrail.removeAll()
             if !reduceMotionEnabled {
                 launcherRecoilElapsed = 0.0
-                reloadAnimElapsed = 0.0
             }
             if equippedBooster == nil {
                 emitSound(isFireball ? .fireball : .launch)
@@ -1151,13 +1191,18 @@ public final class AppState: ObservableObject {
 
         let targetTopRow = engine.cameraTopRow
         if openingPanElapsed >= 0 {
-            openingPanElapsed += dt
-            let t = min(1.0, openingPanElapsed / openingPanDuration)
-            let eased = t * t * (3.0 - 2.0 * t)
-            displayCameraTopRow = openingPanTargetTopRow * eased
-            if t >= 1.0 {
+            if reduceMotionEnabled {
                 displayCameraTopRow = targetTopRow
                 openingPanElapsed = -1.0
+            } else {
+                openingPanElapsed += dt
+                let t = min(1.0, openingPanElapsed / openingPanDuration)
+                let eased = t * t * (3.0 - 2.0 * t)
+                displayCameraTopRow = openingPanTargetTopRow * eased
+                if t >= 1.0 {
+                    displayCameraTopRow = targetTopRow
+                    openingPanElapsed = -1.0
+                }
             }
         } else if abs(displayCameraTopRow - targetTopRow) > 1e-4 {
             if reduceMotionEnabled {
@@ -1589,8 +1634,16 @@ public final class AppState: ObservableObject {
         wasFireball: Bool,
         preScrollCameraTopRow: Double
     ) {
+        // Atomically debit inventory-funded tray boosters on shot resolution alongside progress/run saves.
+        let wasTrayOrBeamShot = (engine.lastFiredTrayBooster != nil) || engine.lastFiredBoosterWasFree || (resolution.beamKindFired != nil) || wasFireball
+        if let tray = engine.lastFiredTrayBooster, !engine.lastFiredBoosterWasFree {
+            _ = progress.consumeBooster(tray)
+        }
         progress.recordShotResolution(resolution, runBankShots: engine.bankShotCount)
         saveProgress()
+        if !reduceMotionEnabled && resolution.statusAfterShot == .ready && !wasTrayOrBeamShot {
+            reloadAnimElapsed = 0.0
+        }
 
         let firedBooster = resolution.beamKindFired
         let isPiercingShot = (firedBooster != nil) || wasFireball
