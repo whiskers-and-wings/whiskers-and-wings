@@ -3,9 +3,10 @@ import SwiftUI
 import Vision
 @testable import WhiskersCore
 
-// Standalone offscreen macOS snapshot + Vision OCR suite (17 cases) covering Home, My Sanctuary (wide & portrait),
-// Field Guide, Worlds, Gameplay (Red Panda Grove, Lantern Rescue, Pause, Sunlit Cat Loft, Songbird Canopy Mac Tabletop,
-// Daily), Settings, Large Text (.accessibility3), Column Beam + Cancel, Super Beam + Streak, Falling Cascade, and Tall Scroll.
+// Standalone offscreen macOS snapshot + Vision OCR suite (19 cases) covering Home, My Sanctuary (wide & portrait),
+// Field Guide, Worlds (incl. Infinite Chapter 4), Gameplay (Red Panda Grove, Lantern Rescue, Pause, Sunlit Cat Loft,
+// Songbird Canopy Mac Tabletop, Infinite Stage 31, Daily), Settings, Large Text (.accessibility3), Column Beam + Cancel,
+// Super Beam + Streak, Falling Cascade, and Tall Scroll.
 @main
 struct ProductUI {
     struct UICase {
@@ -83,6 +84,7 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in
                     state.startPuzzle(stageId: 1)
+                    state.skipOpeningPan()
                     state.engine.setAimAngle(126.0 * .pi / 180.0)
                 },
                 expectedLabels: ["Stage 1", "Bamboo Sprouts", "Aim, Bounce & Swap", "Score", "Swap", "250"]
@@ -102,6 +104,7 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in
                     state.startPuzzle(stageId: 2)
+                    state.skipOpeningPan()
                     state.engine.setAimAngle(124.0 * .pi / 180.0)
                 },
                 expectedLabels: ["Stage 2", "Mossy Fork", "Lanterns", "Firefly Lantern Rescue", "Swap"]
@@ -111,6 +114,7 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: true,
                 setup: { state in
                     state.startPuzzle(stageId: 18)
+                    state.skipOpeningPan()
                     state.engine.setAimAngle(54.0 * .pi / 180.0)
                 },
                 expectedLabels: ["Stage 18", "Feather Toy", "Score", "Swap", "250"]
@@ -120,6 +124,7 @@ struct ProductUI {
                 width: 960, height: 780, large: false, dark: true,
                 setup: { state in
                     state.startPuzzle(stageId: 30)
+                    state.skipOpeningPan()
                     state.engine.setAimAngle(118.0 * .pi / 180.0)
                 },
                 expectedLabels: ["Stage 30", "Grand Aviary", "STAGE GOAL", "SANCTUARY QUEST", "Score", "Swap", "250"]
@@ -129,6 +134,7 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: true,
                 setup: { state in
                     state.startDailyChallenge(dateKey: "2026-12-05")
+                    state.skipOpeningPan()
                     state.engine.setAimAngle(105.0 * .pi / 180.0)
                 },
                 expectedLabels: ["Daily", "2026-12-05", "Score", "Swap"]
@@ -150,6 +156,7 @@ struct ProductUI {
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in
                     state.startPuzzle(stageId: 1)
+                    state.skipOpeningPan()
                     state.activeMechanicTip = nil
                     state.engine.debugSetComboCharge(GameEngine.beamChargeThreshold)
                     state.equipBeam()
@@ -163,6 +170,7 @@ struct ProductUI {
                 setup: { state in
                     state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
                     state.startPuzzle(stageId: 5)
+                    state.skipOpeningPan()
                     state.activeMechanicTip = nil
                     state.equipSuperBeam()
                     state.engine.setAimAngle(90.0 * .pi / 180.0)
@@ -177,6 +185,7 @@ struct ProductUI {
                     state.preferences.companionPerksEnabled = true
                     state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
                     state.startPuzzle(stageId: 5)
+                    state.skipOpeningPan()
                     state.activeMechanicTip = nil
                     state.equipSuperBeam()
                     state.engine.setAimAngle(90.0 * .pi / 180.0)
@@ -191,6 +200,7 @@ struct ProductUI {
                     state.preferences.companionPerksEnabled = true
                     state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
                     state.startPuzzle(stageId: 5)
+                    state.skipOpeningPan()
                     state.activeMechanicTip = nil
                     state.equipSuperBeam()
                     state.engine.setAimAngle(90.0 * .pi / 180.0)
@@ -273,8 +283,33 @@ struct ProductUI {
                     precondition(!state.fallingBubbles.isEmpty, "Expected live falling bubbles in cascade snapshot")
                     precondition(!state.energyOrbs.isEmpty, "Expected live energy orbs in cascade snapshot")
                     precondition(!state.scoreCallouts.isEmpty, "Expected live floating score popups in cascade snapshot")
+                    precondition(state.engine.dropBombCharge >= 5, "Expected cumulative dropBombCharge >= 5 in cascade snapshot")
+                    precondition(state.engine.popStreakCharge == 2, "Expected popStreakCharge == 2 in cascade snapshot")
                 },
-                expectedLabels: ["Stage 1", "2x", "11/18", "Score", "Swap"]
+                expectedLabels: ["Stage 1", "2x", "Bomb", "Score", "Swap"]
+            ),
+            UICase(
+                name: "worlds-infinite-chapter4-light",
+                width: 393, height: 820, large: false, dark: false,
+                setup: { state in
+                    state.progress.highestUnlockedStage = 31
+                    state.progress.recordStageWin(stageId: 30, score: 12000, stars: 3)
+                    state.selectedWorld = .redPandaGrove
+                    state.screen = .worldSelect
+                },
+                expectedLabels: ["Worlds & Stages", "Red Pandas", "Ch 4", "31"]
+            ),
+            UICase(
+                name: "play-stage31-infinite-dark",
+                width: 393, height: 820, large: false, dark: true,
+                setup: { state in
+                    state.preferences.unlockAllStages = true
+                    state.startPuzzle(stageId: 31)
+                    state.skipOpeningPan()
+                    state.activeMechanicTip = nil
+                    state.engine.setAimAngle(108.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 31", "Ch. 4", "Bomb", "Rainbow", "Lightning", "Beam"]
             ),
             UICase(
                 name: "play-tall-scrolled-dark",
@@ -385,7 +420,7 @@ struct ProductUI {
         let canvas = BubbleCanvasView(appState: stabilityState)
         let canvasSize = CGSize(width: 340, height: 420)
         let readyLayout = canvas.resolvedBoardLayout(containerSize: canvasSize)
-        precondition(readyLayout.bottomReserve == 52, "Expected 52pt bottom reserve on 340x420 Double Peek layout")
+        precondition(readyLayout.bottomReserve == 64, "Expected 64pt unified Booster Dock bottom reserve on 340x420 layout")
         let readyLauncher = readyLayout.toScreenPoint(HexGrid.launcherOrigin)
 
         stabilityState.fireCurrentBubble()

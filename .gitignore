@@ -1,5 +1,6 @@
 # Local agent follow-ups.
 .agents/FOLLOWUPS.md
+.agents/.FOLLOWUPS.md.lock
 
 # Build outputs & generated Xcode project (regenerate via python3 generate_project.py).
 .build/

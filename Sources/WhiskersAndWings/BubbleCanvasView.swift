@@ -765,7 +765,7 @@ struct BubbleCanvasView: View {
                 }
             }
 
-            // 6. Settled board bubbles (with camera scroll, snap ripples, match/beam glow, lantern halos, and danger tremor)
+            // 6. Settled board bubbles (clipped cleanly above launcher/baskets so opening pan never covers controls)
             let shimmerX: CGFloat = (!reduceMotion && ceilingImminent) ? CGFloat(sin(time * 28.0)) * 1.4 : 0
             let previewMatches = liveAimGuide?.predictedMatchCoords ?? []
             let previewBeamCoords = liveAimGuide?.predictedBeamCoords ?? []
@@ -775,80 +775,84 @@ struct BubbleCanvasView: View {
             let lanternCoords = engine.remainingLanternCoords
             let previewPulse = reduceMotion ? 0.78 : (0.55 + 0.45 * sin(time * 8.0))
             let lanternPulse = reduceMotion ? 0.85 : (0.68 + 0.32 * sin(time * 5.2))
-            for (coord, kind) in engine.grid.cells {
-                let pt = layout.toScreenPoint(engine.grid.center(for: coord), cameraTopRow: camTop)
-                if pt.y < boardRect.minY - screenRadius * 2.2 {
-                    continue
-                }
-                let visualRow = coord.row + engine.grid.ceilingDropOffset
-                let dangerTremor: CGFloat = (!reduceMotion && inDanger && Double(visualRow) - camTop >= Double(HexGrid.dangerRow - 2))
-                    ? CGFloat(sin(time * 36.0 + Double(coord.col))) * 1.1
-                    : 0
-                let ripple = rippleOffsets[coord] ?? .zero
-                let drawCenter = CGPoint(
-                    x: pt.x + shimmerX + dangerTremor + ripple.x,
-                    y: pt.y + ripple.y
-                )
-
-                if previewBeamCoords.contains(coord) {
-                    let haloR = screenRadius * 1.18
-                    let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
-                    layer.stroke(
-                        Path(ellipseIn: haloRect),
-                        with: .color(beamHighlightColor.opacity(0.88 * previewPulse)),
-                        lineWidth: max(2.2, screenRadius * 0.20)
+            let bubbleClipMaxY = min(boardRect.maxY, dangerY + screenRadius * 1.15)
+            layer.drawLayer { bubbleLayer in
+                bubbleLayer.clip(to: Path(CGRect(x: boardRect.minX, y: boardRect.minY, width: boardRect.width, height: max(0, bubbleClipMaxY - boardRect.minY))))
+                for (coord, kind) in engine.grid.cells {
+                    let pt = layout.toScreenPoint(engine.grid.center(for: coord), cameraTopRow: camTop)
+                    if pt.y < boardRect.minY - screenRadius * 2.2 || pt.y > bubbleClipMaxY + screenRadius * 2.2 {
+                        continue
+                    }
+                    let visualRow = coord.row + engine.grid.ceilingDropOffset
+                    let dangerTremor: CGFloat = (!reduceMotion && inDanger && Double(visualRow) - camTop >= Double(HexGrid.dangerRow - 2))
+                        ? CGFloat(sin(time * 36.0 + Double(coord.col))) * 1.1
+                        : 0
+                    let ripple = rippleOffsets[coord] ?? .zero
+                    let drawCenter = CGPoint(
+                        x: pt.x + shimmerX + dangerTremor + ripple.x,
+                        y: pt.y + ripple.y
                     )
-                } else if previewMatches.contains(coord) {
-                    let haloR = screenRadius * 1.16
-                    let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
-                    layer.stroke(
-                        Path(ellipseIn: haloRect),
-                        with: .color(Color.white.opacity(0.65 * previewPulse)),
-                        lineWidth: max(2.0, screenRadius * 0.16)
-                    )
-                }
 
-                BubblePalette.drawBubble(
-                    in: &layer,
-                    kind: kind,
-                    center: drawCenter,
-                    radius: screenRadius,
-                    symbolMode: effectiveSymbolMode,
-                    time: animTime,
-                    increaseContrast: increaseContrast,
-                    dark: dark
-                )
-
-                // Golden firefly-lantern rescue emblem on target bubbles
-                if lanternCoords.contains(coord) {
-                    let glowR = screenRadius * 1.28
-                    let glowRect = CGRect(x: drawCenter.x - glowR, y: drawCenter.y - glowR, width: glowR * 2, height: glowR * 2)
-                    layer.fill(
-                        Path(ellipseIn: glowRect),
-                        with: .radialGradient(
-                            Gradient(colors: [Color(red: 1.0, green: 0.92, blue: 0.42).opacity(0.45 * lanternPulse), .clear]),
-                            center: drawCenter,
-                            startRadius: screenRadius * 0.4,
-                            endRadius: glowR
+                    if previewBeamCoords.contains(coord) {
+                        let haloR = screenRadius * 1.18
+                        let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
+                        bubbleLayer.stroke(
+                            Path(ellipseIn: haloRect),
+                            with: .color(beamHighlightColor.opacity(0.88 * previewPulse)),
+                            lineWidth: max(2.2, screenRadius * 0.20)
                         )
+                    } else if previewMatches.contains(coord) {
+                        let haloR = screenRadius * 1.16
+                        let haloRect = CGRect(x: drawCenter.x - haloR, y: drawCenter.y - haloR, width: haloR * 2, height: haloR * 2)
+                        bubbleLayer.stroke(
+                            Path(ellipseIn: haloRect),
+                            with: .color(Color.white.opacity(0.65 * previewPulse)),
+                            lineWidth: max(2.0, screenRadius * 0.16)
+                        )
+                    }
+
+                    BubblePalette.drawBubble(
+                        in: &bubbleLayer,
+                        kind: kind,
+                        center: drawCenter,
+                        radius: screenRadius,
+                        symbolMode: effectiveSymbolMode,
+                        time: animTime,
+                        increaseContrast: increaseContrast,
+                        dark: dark
                     )
-                    let ringR = screenRadius * 1.08
-                    layer.stroke(
-                        Path(ellipseIn: CGRect(x: drawCenter.x - ringR, y: drawCenter.y - ringR, width: ringR * 2, height: ringR * 2)),
-                        with: .color(Color(red: 1.0, green: 0.86, blue: 0.24).opacity(0.95)),
-                        lineWidth: max(2.2, screenRadius * 0.16)
-                    )
-                    // Bright firefly lantern diamond spark at top rim
-                    let sparkCenter = CGPoint(x: drawCenter.x, y: drawCenter.y - screenRadius * 0.88)
-                    let sr = max(3.2, screenRadius * 0.30)
-                    var spark = Path()
-                    spark.move(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y - sr))
-                    spark.addLine(to: CGPoint(x: sparkCenter.x + sr * 0.72, y: sparkCenter.y))
-                    spark.addLine(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y + sr))
-                    spark.addLine(to: CGPoint(x: sparkCenter.x - sr * 0.72, y: sparkCenter.y))
-                    spark.closeSubpath()
-                    layer.fill(spark, with: .color(Color(red: 1.0, green: 0.96, blue: 0.62)))
-                    layer.stroke(spark, with: .color(Color(red: 0.85, green: 0.52, blue: 0.06)), lineWidth: 1.0)
+
+                    // Golden firefly-lantern rescue emblem on target bubbles
+                    if lanternCoords.contains(coord) {
+                        let glowR = screenRadius * 1.28
+                        let glowRect = CGRect(x: drawCenter.x - glowR, y: drawCenter.y - glowR, width: glowR * 2, height: glowR * 2)
+                        bubbleLayer.fill(
+                            Path(ellipseIn: glowRect),
+                            with: .radialGradient(
+                                Gradient(colors: [Color(red: 1.0, green: 0.92, blue: 0.42).opacity(0.45 * lanternPulse), .clear]),
+                                center: drawCenter,
+                                startRadius: screenRadius * 0.4,
+                                endRadius: glowR
+                            )
+                        )
+                        let ringR = screenRadius * 1.08
+                        bubbleLayer.stroke(
+                            Path(ellipseIn: CGRect(x: drawCenter.x - ringR, y: drawCenter.y - ringR, width: ringR * 2, height: ringR * 2)),
+                            with: .color(Color(red: 1.0, green: 0.86, blue: 0.24).opacity(0.95)),
+                            lineWidth: max(2.2, screenRadius * 0.16)
+                        )
+                        // Bright firefly lantern diamond spark at top rim
+                        let sparkCenter = CGPoint(x: drawCenter.x, y: drawCenter.y - screenRadius * 0.88)
+                        let sr = max(3.2, screenRadius * 0.30)
+                        var spark = Path()
+                        spark.move(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y - sr))
+                        spark.addLine(to: CGPoint(x: sparkCenter.x + sr * 0.72, y: sparkCenter.y))
+                        spark.addLine(to: CGPoint(x: sparkCenter.x, y: sparkCenter.y + sr))
+                        spark.addLine(to: CGPoint(x: sparkCenter.x - sr * 0.72, y: sparkCenter.y))
+                        spark.closeSubpath()
+                        bubbleLayer.fill(spark, with: .color(Color(red: 1.0, green: 0.96, blue: 0.62)))
+                        bubbleLayer.stroke(spark, with: .color(Color(red: 0.85, green: 0.52, blue: 0.06)), lineWidth: 1.0)
+                    }
                 }
             }
 

@@ -24,9 +24,9 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
     public var summary: String {
         switch self {
         case .extraCeilingShot: return "+2 bonus shots each stage (+1 shot before first drop on ceiling levels)"
-        case .fasterFireball: return "Beam charges in 14 cleared bubbles instead of 18"
+        case .fasterFireball: return "Beam charges in a 5-pop streak instead of 7 (or 14 bubbles)"
         case .bankShotMastery: return "+25% extra score bonus on bank-shot matches"
-        case .avalancheBonus: return "+15% extra floating-drop avalanche points"
+        case .avalancheBonus: return "+15% extra floating-drop avalanche points & 15-drop Bomb charge"
         case .wideCenterBucket: return "+25% bonus points in the center 250 basket"
         case .doublePeek: return "Peek 2 upcoming bubbles ahead in the launcher queue"
         }
@@ -35,7 +35,7 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
     public var shortBadge: String {
         switch self {
         case .extraCeilingShot: return "+2 Bonus Shots"
-        case .fasterFireball: return "14-Bubble Beam"
+        case .fasterFireball: return "5-Streak Beam"
         case .bankShotMastery: return "+25% Bank Bonus"
         case .avalancheBonus: return "+15% Drop Bonus"
         case .wideCenterBucket: return "+25% Center Basket"
@@ -673,7 +673,7 @@ public enum SanctuaryCatalog {
             dietLabel: "Midnight Snacks",
             unlockGoal: .endlessHighScore(target: 2000),
             trait: .fasterFireball,
-            quip: "Copper eyes gleaming—Column Beam charges in just 14 bubbles!",
+            quip: "Copper eyes gleaming—Column Beam charges in a 5-pop streak!",
             facts: [
                 AnimalFactNote(
                     id: "soot-1",
@@ -749,7 +749,7 @@ public enum SanctuaryCatalog {
             dietLabel: "Berries & Meadow Snacks",
             unlockGoal: .starter,
             trait: .fasterFireball,
-            quip: "Singing a two-note harmony to charge your Beam in 14 bubbles!",
+            quip: "Singing a two-note harmony to charge your Beam in a 5-pop streak!",
             facts: [
                 AnimalFactNote(
                     id: "pip-1",
