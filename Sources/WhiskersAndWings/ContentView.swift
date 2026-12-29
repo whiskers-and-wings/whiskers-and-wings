@@ -38,5 +38,21 @@ public struct ContentView: View {
         #if os(macOS)
         .frame(minWidth: 340, minHeight: 540)
         #endif
+        .alert(
+            "Replace Saved Run?",
+            isPresented: Binding(
+                get: { appState.pendingRunStart != nil },
+                set: { if !$0 { appState.cancelPendingRunStart() } }
+            )
+        ) {
+            Button("Start New Run", role: .destructive) {
+                appState.confirmPendingRunStart()
+            }
+            Button("Cancel", role: .cancel) {
+                appState.cancelPendingRunStart()
+            }
+        } message: {
+            Text(appState.replaceSavedRunMessage)
+        }
     }
 }

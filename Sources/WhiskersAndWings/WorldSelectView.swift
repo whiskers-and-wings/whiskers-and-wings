@@ -118,7 +118,7 @@ struct WorldSelectView: View {
 
         return Button {
             if unlocked {
-                appState.startPuzzle(stageId: stage.id)
+                appState.requestStart(.puzzle(stageId: stage.id))
             }
         } label: {
             VStack(alignment: .leading, spacing: 8) {

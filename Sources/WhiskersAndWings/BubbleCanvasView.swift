@@ -41,7 +41,7 @@ struct BubbleCanvasView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = BoardLayout(containerSize: proxy.size)
+            let layout = resolvedBoardLayout(containerSize: proxy.size)
             let customBackdrop = ArtAssets.image(named: appState.engine.worldTheme.backdropAssetName)
 
             ZStack {
@@ -197,10 +197,23 @@ struct BubbleCanvasView: View {
             parts.append("Current bubble \(current)")
             parts.append("next \(next)")
             parts.append(aimAccessibilityDescription)
-            if let guide = appState.cachedAimGuide(), !guide.predictedMatchCoords.isEmpty {
-                let matchTotal = guide.predictedMatchCoords.count + 1
-                let targetsLantern = !guide.predictedMatchCoords.isDisjoint(with: engine.remainingLanternCoords)
-                parts.append(targetsLantern ? "predicts \(matchTotal)-bubble match freeing a lantern" : "predicts \(matchTotal)-bubble match")
+            if let guide = appState.cachedAimGuide() {
+                let snapVisible = guide.predictedSnapCoord.map {
+                    engine.grid.isRowVisible($0.row, cameraTopRow: engine.cameraTopRow)
+                } ?? false
+                let hasVisibleMatch = !guide.predictedMatchCoords.isEmpty && (
+                    snapVisible || guide.predictedMatchCoords.contains {
+                        engine.grid.isRowVisible($0.row, cameraTopRow: engine.cameraTopRow)
+                    }
+                )
+                if hasVisibleMatch {
+                    let matchTotal = guide.predictedMatchCoords.count + 1
+                    let targetsLantern = !guide.predictedMatchCoords.isDisjoint(with: engine.remainingLanternCoords)
+                    parts.append(targetsLantern ? "predicts \(matchTotal)-bubble match freeing a lantern" : "predicts \(matchTotal)-bubble match")
+                } else if let snap = guide.predictedSnapCoord,
+                          !engine.grid.isRowVisible(snap.row, cameraTopRow: engine.cameraTopRow) {
+                    parts.append("lands above the visible rows")
+                }
             }
         }
         parts.append("\(remaining) bubbles on board")
@@ -244,28 +257,66 @@ struct BubbleCanvasView: View {
         return base
     }
 
+    private func swapButtonScreenPos(layout: BoardLayout) -> CGPoint {
+        let groupCenter = swapScreenPos(layout: layout)
+        let bubbleSize = min(max(26, layout.scale * 1.95), 42)
+        let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
+        guard showDoublePeek else { return groupCenter }
+        let swapWidth = max(44, bubbleSize + 6)
+        let thenWidth = max(24, bubbleSize * 0.58)
+        let totalWidth = swapWidth + 4 + thenWidth
+        let swapCenterX = groupCenter.x - totalWidth * 0.5 + swapWidth * 0.5
+        return CGPoint(x: swapCenterX, y: groupCenter.y)
+    }
+
+    func resolvedBoardLayout(containerSize: CGSize) -> BoardLayout {
+        let probeLayout = BoardLayout(containerSize: containerSize)
+        let reserveBottomBar = appState.engine.superBeamAvailable
+            && needsStackedSuperBeam(layout: probeLayout)
+        return reserveBottomBar
+            ? BoardLayout(containerSize: containerSize, bottomReserve: 52)
+            : probeLayout
+    }
+
+    private func needsStackedSuperBeam(layout: BoardLayout) -> Bool {
+        let swapButtonPos = swapButtonScreenPos(layout: layout)
+        let launcherPos = layout.toScreenPoint(HexGrid.launcherOrigin)
+        return launcherPos.x + 48 > swapButtonPos.x - 52
+    }
+
     private func superBeamScreenPos(layout: BoardLayout) -> CGPoint {
-        let swapPos = swapScreenPos(layout: layout)
+        let swapButtonPos = swapButtonScreenPos(layout: layout)
         let launcherPos = layout.toScreenPoint(HexGrid.launcherOrigin)
         let base = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x + 4.4, y: HexGrid.launcherOrigin.y - 1.95)
+            Point2D(x: HexGrid.launcherOrigin.x + 4.15, y: HexGrid.launcherOrigin.y - 0.15)
         )
-        let clampedX = min(layout.boardRect.maxX - 38, max(launcherPos.x + 52, base.x))
-        let minSeparation: CGFloat = 52
-        if hypot(clampedX - swapPos.x, base.y - swapPos.y) < minSeparation {
-            return CGPoint(x: clampedX, y: swapPos.y - minSeparation)
+        if layout.bottomReserve > 0 {
+            let stackedX = min(layout.boardRect.maxX - 34, max(launcherPos.x + 48, swapButtonPos.x))
+            return CGPoint(x: stackedX, y: layout.boardRect.maxY + layout.bottomReserve * 0.5)
         }
-        return CGPoint(x: clampedX, y: base.y)
+        let maxX = swapButtonPos.x - 52
+        let minX = launcherPos.x + 48
+        if minX <= maxX {
+            let preferredX = (launcherPos.x + swapButtonPos.x) * 0.5
+            let clampedX = min(maxX, max(minX, preferredX))
+            let minY = layout.toScreenY(HexGrid.dangerLineY) + 24
+            return CGPoint(x: clampedX, y: max(minY, base.y))
+        }
+        // Fallback if called without a reserved bottom strip.
+        let stackedX = min(layout.boardRect.maxX - 34, max(launcherPos.x + 48, swapButtonPos.x))
+        return CGPoint(x: stackedX, y: swapButtonPos.y - 52)
     }
 
     private func swapScreenPos(layout: BoardLayout) -> CGPoint {
-        let rawCenter = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x + 7.8, y: HexGrid.launcherOrigin.y - 0.15)
-        )
         let bubbleSize = min(max(26, layout.scale * 1.95), 42)
         let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
-        let estimatedWidth: CGFloat = showDoublePeek ? (max(48, bubbleSize + 12) + 6 + max(30, bubbleSize * 0.65)) : max(48, bubbleSize + 12)
-        let clampedX = min(layout.boardRect.maxX - estimatedWidth * 0.5 - 6, rawCenter.x)
+        let rawCenter = layout.toScreenPoint(
+            Point2D(x: HexGrid.launcherOrigin.x + (showDoublePeek ? 8.4 : 7.8), y: HexGrid.launcherOrigin.y - 0.15)
+        )
+        let swapWidth = max(44, bubbleSize + 6)
+        let thenWidth = max(24, bubbleSize * 0.58)
+        let totalWidth: CGFloat = showDoublePeek ? (swapWidth + 4 + thenWidth) : swapWidth
+        let clampedX = min(layout.boardRect.maxX - totalWidth * 0.5 - 4, rawCenter.x)
         return CGPoint(x: clampedX, y: rawCenter.y)
     }
 
@@ -469,9 +520,10 @@ struct BubbleCanvasView: View {
 
     private func cancelBoosterOverlay(layout: BoardLayout) -> some View {
         // Sits cleanly along the bottom basket center bar (like Bubble Pop!) with zero overlap on boosters or playable rows
-        let pos = layout.toScreenPoint(
+        let rawPos = layout.toScreenPoint(
             Point2D(x: HexGrid.launcherOrigin.x, y: HexGrid.bucketTopY + 0.80)
         )
+        let pos = CGPoint(x: rawPos.x, y: min(layout.boardRect.maxY - 22, rawPos.y))
         let isSuper = appState.engine.equippedBooster == .superBeam
         let ringColor = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
 
@@ -481,10 +533,10 @@ struct BubbleCanvasView: View {
             Label("Cancel", systemImage: "xmark.circle.fill")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 64, minHeight: 44)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
                 .background(
-                    Color.black.opacity(colorScheme == .dark ? 0.80 : 0.74),
+                    Color.black.opacity(colorScheme == .dark ? 0.92 : 0.88),
                     in: Capsule()
                 )
                 .overlay(
@@ -492,6 +544,8 @@ struct BubbleCanvasView: View {
                         .stroke(ringColor, lineWidth: increaseContrast ? 2.4 : 1.8)
                 )
                 .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+                .frame(minWidth: 64, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .position(pos)
@@ -505,7 +559,7 @@ struct BubbleCanvasView: View {
         let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
         let nextCenter = swapScreenPos(layout: layout)
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: 4) {
             Button {
                 appState.swapBubbles()
             } label: {
@@ -1324,8 +1378,9 @@ struct BubbleCanvasView: View {
             }
         }
 
-        // Predicted landing hex ghost cell
-        if let snapCoord = guide.predictedSnapCoord {
+        // Predicted landing hex ghost cell (hidden if above the current scrolled viewport top)
+        if let snapCoord = guide.predictedSnapCoord,
+           engine.grid.isRowVisible(snapCoord.row, cameraTopRow: cameraTopRow) {
             let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord), cameraTopRow: cameraTopRow)
             let willMatch = !guide.predictedMatchCoords.isEmpty
             let pulse = reduceMotion ? 1.0 : (0.94 + 0.06 * sin(time * 7.0))
@@ -1485,23 +1540,26 @@ struct BubbleBadgeView: View {
     }
 }
 
-private struct BoardLayout {
+struct BoardLayout: Equatable {
     let scale: CGFloat
     let boardRect: CGRect
+    let bottomReserve: CGFloat
 
-    init(containerSize: CGSize) {
+    init(containerSize: CGSize, bottomReserve: CGFloat = 0) {
         let padding: CGFloat = 8
         let usableW = max(120, containerSize.width - padding * 2)
-        let usableH = max(180, containerSize.height - padding * 2)
+        let usableH = max(180, containerSize.height - padding * 2 - bottomReserve)
         let scaleX = usableW / CGFloat(HexGrid.boardWidth)
         let scaleY = usableH / CGFloat(HexGrid.boardHeight)
         let chosen = min(scaleX, scaleY)
         self.scale = chosen
+        self.bottomReserve = bottomReserve
         let w = chosen * CGFloat(HexGrid.boardWidth)
         let h = chosen * CGFloat(HexGrid.boardHeight)
+        let availableHeight = containerSize.height - bottomReserve
         self.boardRect = CGRect(
             x: (containerSize.width - w) * 0.5,
-            y: (containerSize.height - h) * 0.5,
+            y: (availableHeight - h) * 0.5,
             width: w,
             height: h
         )

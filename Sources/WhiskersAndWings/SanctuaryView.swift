@@ -11,6 +11,7 @@ struct SanctuaryView: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inspectedAnimal: SanctuaryAnimal?
+    @State private var deferredGoalDestination: UnlockDestination?
 
     private let perchCoords: [(x: CGFloat, y: CGFloat)] = [
         (0.20, 0.30),
@@ -87,20 +88,29 @@ struct SanctuaryView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .sheet(item: $inspectedAnimal) { animal in
+        .sheet(
+            item: $inspectedAnimal,
+            onDismiss: {
+                if let target = deferredGoalDestination {
+                    deferredGoalDestination = nil
+                    appState.requestUnlockDestination(target)
+                }
+            }
+        ) { animal in
             SpecimenDetailSheet(
                 animal: animal,
                 unlocked: isUnlocked(animal),
                 isActive: appState.activeCompanion.id == animal.id,
                 isPinned: appState.isCompanionPinned,
                 progress: appState.progress,
+                todayKey: appState.todayKey,
                 perksEnabled: appState.preferences.companionPerksEnabled,
                 onHearCall: { appState.hearAnimalCall(animal) },
                 onSelectCompanion: { appState.selectCompanion(animal) },
                 onFollowWorldAuto: { appState.clearSelectedCompanion() },
                 onGoPlayGoal: { destination in
+                    deferredGoalDestination = destination
                     inspectedAnimal = nil
-                    appState.navigateToUnlockDestination(destination)
                 }
             )
         }
@@ -225,7 +235,7 @@ struct SanctuaryView: View {
                     let coord = perchCoords[index % perchCoords.count]
                     let unlocked = isUnlocked(animal)
                     let isActive = animal.id == activeId
-                    let prog = animal.unlockGoal.progress(for: appState.progress)
+                    let prog = animal.unlockGoal.progress(for: appState.progress, asOf: appState.todayKey)
 
                     Button {
                         if unlocked {
@@ -279,7 +289,7 @@ struct SanctuaryView: View {
         let accent = BubblePalette.worldAccent(for: animal.world)
         let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let highlight = BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let prog = animal.unlockGoal.progress(for: appState.progress)
+        let prog = animal.unlockGoal.progress(for: appState.progress, asOf: appState.todayKey)
         let frac = Double(prog.current) / Double(max(1, prog.target))
 
         return Button {
@@ -369,6 +379,7 @@ struct SpecimenDetailSheet: View {
     let isActive: Bool
     let isPinned: Bool
     let progress: PlayerProgress
+    let todayKey: String
     let perksEnabled: Bool
     let onHearCall: () -> Void
     let onSelectCompanion: () -> Void
@@ -389,7 +400,7 @@ struct SpecimenDetailSheet: View {
         let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let buttonFill = BubblePalette.worldButtonFill(for: animal.world, increaseContrast: increaseContrast)
         let activeButtonFill = BubblePalette.highlightButtonFill(increaseContrast: increaseContrast)
-        let goalProgress = animal.unlockGoal.progress(for: progress)
+        let goalProgress = animal.unlockGoal.progress(for: progress, asOf: todayKey)
 
         return VStack(spacing: 0) {
             HStack {

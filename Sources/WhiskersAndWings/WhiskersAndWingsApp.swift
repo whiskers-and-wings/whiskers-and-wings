@@ -41,7 +41,7 @@ struct WhiskersAndWingsApp: App {
     private var rootView: some View {
         ContentView(appState: appState)
             .onAppear {
-                soundEngine.resumeIfNeeded()
+                appState.refreshTodayKey()
                 appState.onSoundEvent = { [soundEngine] event in
                     soundEngine.play(event)
                 }
@@ -51,13 +51,12 @@ struct WhiskersAndWingsApp: App {
                 appState.onHapticEvent = { [haptics] event in
                     haptics.play(event)
                 }
-                if appState.preferences.ambientEnabled {
-                    soundEngine.setAmbient(
-                        enabled: true,
-                        world: appState.activeWorldTheme,
-                        sfxEnabled: appState.preferences.soundEnabled
-                    )
-                }
+                soundEngine.setAmbient(
+                    enabled: appState.preferences.ambientEnabled,
+                    world: appState.activeWorldTheme,
+                    sfxEnabled: appState.preferences.soundEnabled
+                )
+                soundEngine.resumeIfNeeded()
             }
             .onDisappear {
                 appState.saveActiveRunSnapshot()
@@ -66,6 +65,12 @@ struct WhiskersAndWingsApp: App {
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
+                    appState.refreshTodayKey()
+                    soundEngine.setAmbient(
+                        enabled: appState.preferences.ambientEnabled,
+                        world: appState.activeWorldTheme,
+                        sfxEnabled: appState.preferences.soundEnabled
+                    )
                     soundEngine.resumeIfNeeded()
                 case .inactive, .background:
                     appState.saveActiveRunSnapshot()
@@ -73,6 +78,12 @@ struct WhiskersAndWingsApp: App {
                 @unknown default:
                     break
                 }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                    .receive(on: RunLoop.main)
+            ) { _ in
+                appState.refreshTodayKey()
             }
     }
 
@@ -162,14 +173,17 @@ struct WhiskersAndWingsApp: App {
             screenArg = "play"
         }
 
+        let code = renderScreenshot(destination: destination, screenArg: screenArg)
+        Foundation.exit(code)
+    }
+
+    @MainActor
+    private static func renderScreenshot(destination: URL, screenArg: String) -> Int32 {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
 
-        // Isolated ephemeral defaults so --screenshot is deterministic regardless of local player state.
-        let suiteName = "local.whiskersandwings.screenshot.\(ProcessInfo.processInfo.processIdentifier)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        // Pure in-memory UserDefaults so --screenshot never writes a plist to ~/Library/Preferences/.
+        let defaults = EphemeralUserDefaults()
 
         let state = AppState(userDefaults: defaults, initialScreen: .home)
         state.enableVoiceOverAnnouncements = false
@@ -195,6 +209,7 @@ struct WhiskersAndWingsApp: App {
         window.backgroundColor = .windowBackgroundColor
         window.contentView = host
         window.orderFront(nil)
+        defer { window.close() }
 
         for _ in 0..<60 {
             host.layoutSubtreeIfNeeded()
@@ -204,12 +219,12 @@ struct WhiskersAndWingsApp: App {
 
         guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
             fputs("Failed to capture UI bitmap.\n", stderr)
-            Foundation.exit(1)
+            return 1
         }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else {
             fputs("Failed to encode PNG screenshot.\n", stderr)
-            Foundation.exit(1)
+            return 1
         }
 
         do {
@@ -218,11 +233,10 @@ struct WhiskersAndWingsApp: App {
                 withIntermediateDirectories: true
             )
             try png.write(to: destination)
-            window.close()
-            Foundation.exit(0)
+            return 0
         } catch {
             fputs("Failed to write screenshot: \(error)\n", stderr)
-            Foundation.exit(1)
+            return 1
         }
     }
     #endif

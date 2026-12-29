@@ -23,7 +23,7 @@ public final class SoundEffectsEngine {
     private var activeSampleRate: Double = 0
     private var configObserver: NSObjectProtocol?
     private var ambientEnabled: Bool = false
-    private var sfxEnabled: Bool = true
+    private var sfxEnabled: Bool = false
     private var ambientWorld: WorldTheme = .redPandaGrove
     private var isBackgrounded: Bool = false
     private var isInterrupted: Bool = false

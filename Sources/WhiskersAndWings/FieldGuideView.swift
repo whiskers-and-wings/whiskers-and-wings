@@ -169,7 +169,7 @@ struct FieldGuideView: View {
     private func speciesLoreCard(for animal: SanctuaryAnimal, unlocked: Bool) -> some View {
         let accent = BubblePalette.worldAccent(for: animal.world)
         let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let goal = animal.unlockGoal.progress(for: appState.progress)
+        let goal = animal.unlockGoal.progress(for: appState.progress, asOf: appState.todayKey)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {

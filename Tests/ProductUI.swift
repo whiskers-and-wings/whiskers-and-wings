@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Vision
+@testable import WhiskersCore
 
 // Standalone offscreen macOS snapshot + Vision OCR suite (17 cases) covering Home, My Sanctuary (wide & portrait),
 // Field Guide, Worlds, Gameplay (Red Panda Grove, Lantern Rescue, Pause, Sunlit Cat Loft, Songbird Canopy Mac Tabletop,
@@ -28,11 +29,6 @@ struct ProductUI {
 
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        let suiteName = "local.whiskersandwings.productui.ephemeral"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let cases: [UICase] = [
             UICase(
@@ -174,6 +170,34 @@ struct ProductUI {
                 expectedLabels: ["Stage 5", "Streak 3", "Super Beam", "Cancel", "Score"]
             ),
             UICase(
+                name: "play-super-beam-double-peek-compact",
+                width: 375, height: 667, large: false, dark: true,
+                setup: { state in
+                    state.progress.selectedCompanionId = "mochi"
+                    state.preferences.companionPerksEnabled = true
+                    state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
+                    state.startPuzzle(stageId: 5)
+                    state.activeMechanicTip = nil
+                    state.equipSuperBeam()
+                    state.engine.setAimAngle(90.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 5", "Streak 3", "Super Beam", "Cancel", "Swap", "Then"]
+            ),
+            UICase(
+                name: "play-super-beam-double-peek-mac-min",
+                width: 340, height: 540, large: false, dark: true,
+                setup: { state in
+                    state.progress.selectedCompanionId = "mochi"
+                    state.preferences.companionPerksEnabled = true
+                    state.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
+                    state.startPuzzle(stageId: 5)
+                    state.activeMechanicTip = nil
+                    state.equipSuperBeam()
+                    state.engine.setAimAngle(90.0 * .pi / 180.0)
+                },
+                expectedLabels: ["Stage 5", "Streak 3", "Super Beam", "Cancel", "Swap", "Then"]
+            ),
+            UICase(
                 name: "play-falling-cascade-light",
                 width: 393, height: 820, large: false, dark: false,
                 setup: { state in
@@ -284,7 +308,7 @@ struct ProductUI {
         ]
 
         for item in cases {
-            defaults.removePersistentDomain(forName: suiteName)
+            let defaults = EphemeralUserDefaults()
             let state = AppState(userDefaults: defaults, initialScreen: .home)
             state.enableVoiceOverAnnouncements = false
             item.setup(state)
@@ -348,5 +372,39 @@ struct ProductUI {
             window.close()
             print("PASS \(item.name) (\(item.dark ? "Dark" : "Light"))")
         }
+
+        // Verify stacked Super Beam bottom reserve stays stationary across .ready -> .firing -> .ready.
+        let stabilityState = AppState(userDefaults: EphemeralUserDefaults(), initialScreen: .home)
+        stabilityState.enableVoiceOverAnnouncements = false
+        stabilityState.progress.selectedCompanionId = "mochi"
+        stabilityState.preferences.companionPerksEnabled = true
+        stabilityState.progress.stageWinStreak = GameEngine.superBeamStreakThreshold
+        stabilityState.startPuzzle(stageId: 5)
+        stabilityState.activeMechanicTip = nil
+        stabilityState.engine.setAimAngle(90.0 * .pi / 180.0)
+        let canvas = BubbleCanvasView(appState: stabilityState)
+        let canvasSize = CGSize(width: 340, height: 420)
+        let readyLayout = canvas.resolvedBoardLayout(containerSize: canvasSize)
+        precondition(readyLayout.bottomReserve == 52, "Expected 52pt bottom reserve on 340x420 Double Peek layout")
+        let readyLauncher = readyLayout.toScreenPoint(HexGrid.launcherOrigin)
+
+        stabilityState.fireCurrentBubble()
+        precondition(stabilityState.engine.status == .firing, "Expected ordinary shot to enter .firing")
+        let firingLayout = canvas.resolvedBoardLayout(containerSize: canvasSize)
+        precondition(firingLayout == readyLayout, "Board layout must stay stationary during ordinary shot (.firing)")
+        precondition(
+            firingLayout.toScreenPoint(HexGrid.launcherOrigin) == readyLauncher,
+            "Launcher screen position must stay stationary during ordinary shot (.firing)"
+        )
+
+        for _ in 0..<180 {
+            stabilityState.stepSimulation(dt: 1.0 / 60.0)
+            if stabilityState.engine.status == .ready { break }
+        }
+        precondition(stabilityState.engine.status == .ready, "Expected ordinary shot to settle back to .ready")
+        let settledLayout = canvas.resolvedBoardLayout(containerSize: canvasSize)
+        precondition(stabilityState.engine.superBeamAvailable, "Super Beam must remain available after an ordinary shot")
+        precondition(settledLayout == readyLayout, "Board layout must stay identical after ordinary shot settles")
+        print("PASS mac-min-layout-stationary-across-shot")
     }
 }

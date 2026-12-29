@@ -17,7 +17,7 @@ struct HomeView: View {
     }
 
     var body: some View {
-        let todayKey = DailyChallenge.todayDateKey()
+        let todayKey = appState.todayKey
         let todayBest = appState.progress.dailyBestScores[todayKey]
         let activeStreak = appState.progress.activeDailyStreak(asOf: todayKey)
         let dailyFact = AnimalFactCatalog.dailyFact(forDateKey: todayKey)
@@ -78,13 +78,7 @@ struct HomeView: View {
                 )
 
                 // 2. Primary Play / Resume CTA (ignoring stale Daily snapshots from prior days)
-                let resumableSnapshot: SavedRunSnapshot? = {
-                    guard let saved = appState.savedRunSnapshot else { return nil }
-                    if case let .daily(dateKey, _) = saved.mode, dateKey != todayKey {
-                        return nil
-                    }
-                    return saved
-                }()
+                let resumableSnapshot = appState.resumableSavedRun(todayDateKey: todayKey)
 
                 if let saved = resumableSnapshot {
                     resumeRunBanner(snapshot: saved, accent: accent, world: world)
@@ -211,7 +205,7 @@ struct HomeView: View {
             if allCleared {
                 appState.screen = .worldSelect
             } else {
-                appState.startNextAvailablePuzzle()
+                appState.requestStart(.nextPuzzle)
             }
         } label: {
             HStack(spacing: 12) {
@@ -353,7 +347,7 @@ struct HomeView: View {
         let highlight = BubblePalette.highlightTextColor(dark: colorScheme == .dark, increaseContrast: increaseContrast)
         let friendlyDate = NaturalDateDisplay.shortMonthDay(from: todayKey)
         return Button {
-            appState.startDailyChallenge(dateKey: todayKey)
+            appState.requestStart(.daily)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -387,7 +381,7 @@ struct HomeView: View {
 
     private var endlessCard: some View {
         Button {
-            appState.startEndless()
+            appState.requestStart(.endless)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {

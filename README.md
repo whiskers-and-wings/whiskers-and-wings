@@ -90,8 +90,7 @@ bash run-device.sh DEVICE_ID TEAM_ID com.yourname.whiskersandwings
 ## Documentation & Engineering Hygiene
 
 - **Living docs:** [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md), [`docs/DESIGN.md`](docs/DESIGN.md), and [`docs/privacy-policy.html`](docs/privacy-policy.html)
-- **Operating rules:** [`AGENTS.md`](AGENTS.md)
-- **Workspace skills:** `.agents/skills/apple-build-verify/` and `.agents/skills/evidence-workflow/`
+- **Operating rules & build matrix:** [`AGENTS.md`](AGENTS.md) and [`docs/BUILD_AND_VERIFICATION.md`](docs/BUILD_AND_VERIFICATION.md)
 
 ---
 

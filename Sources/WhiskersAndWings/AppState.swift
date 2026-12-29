@@ -150,6 +150,13 @@ struct VictoryConfettiEffect: Identifiable {
     let duration: Double = 2.6
 }
 
+public enum PendingRunStart: Equatable {
+    case nextPuzzle
+    case puzzle(stageId: Int)
+    case daily
+    case endless
+}
+
 @MainActor
 public final class AppState: ObservableObject {
     @Published public var screen: AppScreen = .home {
@@ -191,6 +198,8 @@ public final class AppState: ObservableObject {
     @Published public var lastUnlockedAnimals: [SanctuaryAnimal] = []
     @Published public var activeMechanicTip: MechanicTip?
     @Published public var savedRunSnapshot: SavedRunSnapshot?
+    @Published public var todayKey: String = DailyChallenge.todayDateKey()
+    @Published public var pendingRunStart: PendingRunStart?
     @Published public var lastAccessibilityAnnouncement: String = ""
 
     var popBursts: [PopBurstEffect] = []
@@ -333,7 +342,81 @@ public final class AppState: ObservableObject {
     }
 
     public var isCompanionPinned: Bool {
-        progress.selectedCompanionId != nil
+        progress.hasActivePinnedCompanion(unlockAll: preferences.unlockAllStages)
+    }
+
+    public func refreshTodayKey() {
+        let current = DailyChallenge.todayDateKey()
+        if todayKey != current {
+            todayKey = current
+        }
+    }
+
+    public func resumableSavedRun(todayDateKey: String? = nil) -> SavedRunSnapshot? {
+        let key = todayDateKey ?? todayKey
+        guard let saved = savedRunSnapshot, saved.isResumable(todayDateKey: key) else {
+            return nil
+        }
+        return saved
+    }
+
+    public func savedRunAbandonsStreak(todayDateKey: String? = nil) -> Bool {
+        let key = todayDateKey ?? todayKey
+        guard let saved = savedRunSnapshot else { return false }
+        return saved.abandonsWinStreak(todayDateKey: key)
+    }
+
+    public var replaceSavedRunMessage: String {
+        let streakNote = (savedRunAbandonsStreak(todayDateKey: todayKey) && progress.stageWinStreak > 0)
+            ? " This will also reset your \(progress.stageWinStreak)-win streak."
+            : ""
+        return "Starting a new game will discard your saved in-progress run.\(streakNote)"
+    }
+
+    public func requestStart(_ target: PendingRunStart) {
+        refreshTodayKey()
+        if resumableSavedRun(todayDateKey: todayKey) != nil {
+            pendingRunStart = target
+        } else {
+            executeRunStart(target)
+        }
+    }
+
+    public func confirmPendingRunStart() {
+        guard let target = pendingRunStart else { return }
+        pendingRunStart = nil
+        refreshTodayKey()
+        executeRunStart(target)
+    }
+
+    public func cancelPendingRunStart() {
+        pendingRunStart = nil
+    }
+
+    public func requestUnlockDestination(_ destination: UnlockDestination) {
+        switch destination {
+        case .world:
+            navigateToUnlockDestination(destination)
+        case .anyPlay:
+            requestStart(.nextPuzzle)
+        case .daily:
+            requestStart(.daily)
+        case .endless:
+            requestStart(.endless)
+        }
+    }
+
+    private func executeRunStart(_ target: PendingRunStart) {
+        switch target {
+        case .nextPuzzle:
+            startNextAvailablePuzzle()
+        case let .puzzle(stageId):
+            startPuzzle(stageId: stageId)
+        case .daily:
+            startDailyChallenge(dateKey: DailyChallenge.todayDateKey())
+        case .endless:
+            startEndless()
+        }
     }
 
     public func selectCompanion(_ animal: SanctuaryAnimal) {
@@ -423,6 +506,11 @@ public final class AppState: ObservableObject {
 
     public func savePreferences() {
         userDefaults.set(preferences.encode(), forKey: GamePreferences.storageKey)
+        if let selected = progress.selectedCompanionId,
+           !progress.isAnimalUnlocked(selected, unlockAll: preferences.unlockAllStages) {
+            progress.selectedCompanionId = nil
+            saveProgress()
+        }
         syncAmbient()
     }
 
@@ -490,20 +578,7 @@ public final class AppState: ObservableObject {
             && (engine.status == .ready || engine.status == .firing)
             && engine.shotsFired >= 1
             && isPuzzleOrDailyMode(engine.mode)
-        let savedInProgress: Bool
-        if let snap = savedRunSnapshot, snap.shotsFired >= 1 {
-            switch snap.mode {
-            case .puzzle:
-                savedInProgress = true
-            case let .daily(dateKey, _):
-                savedInProgress = (dateKey == DailyChallenge.todayDateKey())
-            case .endless:
-                savedInProgress = false
-            }
-        } else {
-            savedInProgress = false
-        }
-        if activeInProgress || savedInProgress {
+        if activeInProgress || savedRunAbandonsStreak(todayDateKey: DailyChallenge.todayDateKey()) {
             progress.recordLevelLoss()
             saveProgress()
         }

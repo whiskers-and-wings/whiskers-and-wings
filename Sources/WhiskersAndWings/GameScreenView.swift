@@ -495,7 +495,7 @@ struct GameScreenView: View {
         let companion = appState.activeCompanion
         let accent = BubblePalette.worldAccent(for: companion.world)
         let textAccent = BubblePalette.worldTextAccent(for: companion.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages)
+        let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages, asOf: appState.todayKey)
 
         return ScrollView {
             VStack(spacing: 14) {
@@ -544,7 +544,7 @@ struct GameScreenView: View {
 
             // Live Sanctuary Unlock Quest Tracker
             if let nextVisitor {
-                let prog = nextVisitor.unlockGoal.progress(for: appState.progress)
+                let prog = nextVisitor.unlockGoal.progress(for: appState.progress, asOf: appState.todayKey)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("SANCTUARY QUEST")
@@ -677,7 +677,7 @@ struct GameScreenView: View {
         let world = appState.engine.worldTheme
         let companion = appState.activeCompanion
         let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages)
+        let nextVisitor = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages, asOf: appState.todayKey)
 
         let infoContent = VStack(spacing: 10) {
             HStack(spacing: 12) {
@@ -790,7 +790,7 @@ struct GameScreenView: View {
             }
 
             if isDaily {
-                let streak = appState.progress.activeDailyStreak(asOf: DailyChallenge.todayDateKey())
+                let streak = appState.progress.activeDailyStreak(asOf: appState.todayKey)
                 Text("Daily Streak: \(streak) day\(streak == 1 ? "" : "s")")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(highlightText)
@@ -806,7 +806,7 @@ struct GameScreenView: View {
                 ForEach(appState.lastUnlockedAnimals) { unlockedAnimal in
                     sanctuaryVisitorCard(animal: unlockedAnimal)
                 }
-            } else if let nextGoal = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages) {
+            } else if let nextGoal = appState.progress.nextUnlockCandidate(unlockAll: appState.preferences.unlockAllStages, asOf: appState.todayKey) {
                 nextVisitorGoalCard(animal: nextGoal)
             }
 
@@ -964,7 +964,7 @@ struct GameScreenView: View {
 
     private func nextVisitorGoalCard(animal: SanctuaryAnimal) -> some View {
         let textAccent = BubblePalette.worldTextAccent(for: animal.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
-        let prog = animal.unlockGoal.progress(for: appState.progress)
+        let prog = animal.unlockGoal.progress(for: appState.progress, asOf: appState.todayKey)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("NEXT SANCTUARY VISITOR")
@@ -1083,6 +1083,10 @@ struct GameScreenView: View {
                 .foregroundStyle(prominent ? Color.white : Color.primary)
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .onKeyPress(.return) {
+            action()
+            return .handled
+        }
     }
 
     private var pillSurface: Color {

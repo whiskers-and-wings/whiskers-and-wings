@@ -24,6 +24,6 @@ Native Apple (Swift / SwiftUI for iOS 17+, iPadOS 17+, macOS 14+) *Wingspan*-ins
 ## Verification & Honest Claims
 
 - **TDD:** Write/observe failing (`red`) tests before implementing fixes/features, then observe passing (`green`) tests.
-- **Offline gates:** `bash test.sh`, `bash build.sh`, `bash run-simulator.sh --build-only`, and `Tests/ProductUI.swift` (details in [docs/BUILD_AND_VERIFICATION.md](docs/BUILD_AND_VERIFICATION.md)).
+- **Offline gates:** `bash test.sh`, `bash build.sh`, `bash run-simulator.sh --build-only`, and `bash verify-ui.sh` (details in [docs/BUILD_AND_VERIFICATION.md](docs/BUILD_AND_VERIFICATION.md)).
 - **Live/device checks** (game feel, haptics, audio auditioning, VoiceOver, `run-device.sh`) require separate observed evidence — never imply them from offline passes.
 - Run an independent review pass over the scoped diff and evidence before major milestones.
