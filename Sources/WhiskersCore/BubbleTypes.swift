@@ -815,8 +815,8 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
             guard stageId >= 1, stageId <= SaveBounds.maxStageId, let stage = StageCatalog.stage(id: stageId) else { return nil }
             switch stage.objective {
             case let .shotLimit(maxShots):
-                let budget = decoded.shotsRemaining ?? max(0, maxShots - decoded.shotsFired)
-                guard budget > 0 else { return nil }
+                guard let remaining = decoded.shotsRemaining, remaining > 0 else { return nil }
+                _ = maxShots
             case .rescueLanterns:
                 guard !decoded.remainingLanternCoords.isEmpty,
                       decoded.remainingLanternCoords.allSatisfy({ decoded.grid.cells[$0] != nil })
@@ -826,20 +826,53 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
             case .clearAll:
                 break
             }
-            if let remaining = decoded.shotsRemaining, remaining <= 0 {
-                return nil
-            }
+            guard let remaining = decoded.shotsRemaining, remaining > 0 else { return nil }
         case let .daily(dateKey, _):
             if let todayDateKey, dateKey != todayDateKey {
                 return nil
             }
-            if let remaining = decoded.shotsRemaining, remaining <= 0 {
-                return nil
-            }
+            guard let remaining = decoded.shotsRemaining, remaining > 0 else { return nil }
         case .endless:
             break
         }
         return decoded
+    }
+}
+
+/// Atomic single-key persistence envelope coupling `PlayerProgress` and `SavedRunSnapshot` so a
+/// mid-shot crash can never persist a debited booster alongside a stale pre-shot board.
+public struct PersistedCheckpoint: Equatable, Codable, Sendable {
+    public static let storageKey = "whiskers.checkpoint.v1"
+
+    public let progress: PlayerProgress
+    public let activeRun: SavedRunSnapshot?
+
+    public init(progress: PlayerProgress, activeRun: SavedRunSnapshot?) {
+        self.progress = progress
+        self.activeRun = activeRun
+    }
+
+    public func encode() -> Data {
+        (try? JSONEncoder().encode(self)) ?? Data()
+    }
+
+    public static func decode(from data: Data?, todayDateKey: String? = nil) -> PersistedCheckpoint? {
+        guard let data,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let progressObj = root["progress"],
+              JSONSerialization.isValidJSONObject(progressObj),
+              let progressData = try? JSONSerialization.data(withJSONObject: progressObj)
+        else {
+            return nil
+        }
+        let decodedProgress = PlayerProgress.decode(from: progressData)
+        var decodedRun: SavedRunSnapshot? = nil
+        if let runObj = root["activeRun"], !(runObj is NSNull),
+           JSONSerialization.isValidJSONObject(runObj),
+           let runData = try? JSONSerialization.data(withJSONObject: runObj) {
+            decodedRun = SavedRunSnapshot.decode(from: runData, todayDateKey: todayDateKey)
+        }
+        return PersistedCheckpoint(progress: decodedProgress, activeRun: decodedRun)
     }
 }
 

@@ -102,5 +102,31 @@ final class LevelSpecAndInfiniteTests: XCTestCase {
         swapped.swapAt(0, 1)
         let badPack = LevelPack(schemaVersion: 1, packId: "swapped", levels: swapped)
         XCTAssertNil(StageCatalog.validateCuratedPack(badPack))
+
+        // C12: synthesized-decode raw JSON bypassing init parity mask must throw cleanly instead of trapping.
+        let badParityJSON = Data("""
+        {
+          "id": 1, "world": 0, "name": "Bad Parity", "shotBudget": 20, "ceilingDropInterval": 8,
+          "objectiveKind": "clearAll", "lanternCoords": [], "starThresholds": [100, 200, 300],
+          "allowSpecials": false, "specialProbability": 0.0, "parShots": 15,
+          "initialParity": \(Int.max), "rows": ["RRRRRRRRRRR", "RRRRRRRRRR"]
+        }
+        """.utf8)
+        let badParitySpec = try JSONDecoder().decode(LevelSpec.self, from: badParityJSON)
+        XCTAssertThrowsError(try badParitySpec.toStageDefinition())
+
+        let badInterval = LevelSpec(
+            id: 1, world: .redPandaGrove, name: "Bad Interval", shotBudget: 20, ceilingDropInterval: Int.max,
+            starThresholds: [100, 200, 300], allowSpecials: false, specialProbability: 0.0, parShots: 15,
+            rows: ["RRRRRRRRRRR"]
+        )
+        XCTAssertThrowsError(try badInterval.toStageDefinition())
+
+        let badStars = LevelSpec(
+            id: 1, world: .redPandaGrove, name: "Bad Stars", shotBudget: 20,
+            starThresholds: [100, 200, SaveBounds.maxScore + 1], allowSpecials: false, specialProbability: 0.0, parShots: 15,
+            rows: ["RRRRRRRRRRR"]
+        )
+        XCTAssertThrowsError(try badStars.toStageDefinition())
     }
 }

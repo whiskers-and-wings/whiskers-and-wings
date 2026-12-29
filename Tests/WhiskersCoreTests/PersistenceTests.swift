@@ -320,5 +320,61 @@ final class PersistenceTests: XCTestCase {
         // Exhausted Zen stage (Stage 4, maxShots = 46) still rejects.
         let zenSnap = SavedRunSnapshot.decode(from: try baseJSON(#"{"puzzle":{"stageId":4}}"#, 46))
         XCTAssertNil(zenSnap)
+
+        // R2-01: explicit JSON null shotsRemaining rejects on Puzzle and Daily, passes on Endless.
+        var engine = GameEngine(stageId: 1, seed: 91)
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        for _ in 0..<240 {
+            if engine.step(dt: 1.0 / 60.0) != nil { break }
+        }
+        var nullPuzzle = try JSONSerialization.jsonObject(with: try XCTUnwrap(engine.makeSnapshot()).encode()) as! [String: Any]
+        nullPuzzle["shotsRemaining"] = NSNull()
+        XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: nullPuzzle)))
+
+        var nullDaily = nullPuzzle
+        nullDaily["mode"] = ["daily": ["dateKey": "2026-12-29", "seed": 123]]
+        XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: nullDaily), todayDateKey: "2026-12-29"))
+
+        var nullEndless = nullPuzzle
+        nullEndless["mode"] = ["endless": ["seed": 123]]
+        XCTAssertNotNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: nullEndless)))
+    }
+
+    func testAtomicCheckpointAndExtremeCoordOrMoveModifierSanitization() throws {
+        var progress = PlayerProgress(highestUnlockedStage: 3)
+        progress.boosterInventory.rainbow = 1
+        var engine = GameEngine(stageId: 1, seed: 44)
+        engine.setAimAngle(.pi * 0.5)
+        XCTAssertTrue(engine.fire())
+        for _ in 0..<240 {
+            if engine.step(dt: 1.0 / 60.0) != nil { break }
+        }
+        let snap = try XCTUnwrap(engine.makeSnapshot())
+        let ckpt = PersistedCheckpoint(progress: progress, activeRun: snap)
+        let round = try XCTUnwrap(PersistedCheckpoint.decode(from: ckpt.encode()))
+        XCTAssertEqual(round.progress, progress)
+        XCTAssertEqual(round.activeRun, snap)
+
+        // Corrupt activeRun inside checkpoint preserves progress cleanly.
+        let corruptRunJSON = Data("""
+        { "progress": \(String(data: progress.encode(), encoding: .utf8)!), "activeRun": { "corrupt": true } }
+        """.utf8)
+        let recovered = try XCTUnwrap(PersistedCheckpoint.decode(from: corruptRunJSON))
+        XCTAssertEqual(recovered.progress, progress)
+        XCTAssertNil(recovered.activeRun)
+
+        // Extreme HexCoord row rejects cleanly without trapping.
+        var badCoord = try JSONSerialization.jsonObject(with: snap.encode()) as! [String: Any]
+        var badGrid = badCoord["grid"] as! [String: Any]
+        badGrid["cells"] = [[["row": Int.max, "col": 0], ["color": ["_0": 0]]]]
+        badCoord["grid"] = badGrid
+        XCTAssertNil(SavedRunSnapshot.decode(from: try JSONSerialization.data(withJSONObject: badCoord)))
+
+        // Extreme move-modifier payloads sanitize cleanly to 1...SaveBounds.maxMoveModifier.
+        let bigPlus = BubbleKind.plusMoves(.green, Int.max).sanitizedForSave()
+        let negMinus = BubbleKind.minusMoves(.red, Int.min).sanitizedForSave()
+        XCTAssertEqual(bigPlus, .plusMoves(.green, SaveBounds.maxMoveModifier))
+        XCTAssertEqual(negMinus, .minusMoves(.red, 1))
     }
 }

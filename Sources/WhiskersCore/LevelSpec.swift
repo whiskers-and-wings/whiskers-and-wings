@@ -11,6 +11,7 @@ public enum LevelSpecError: Error, Equatable, Sendable {
     case invalidRowWidth(stageId: Int, row: Int, actual: Int, expected: Int)
     case unknownToken(stageId: Int, row: Int, col: Int, token: String)
     case invalidWorld(Int)
+    case invalidField(stageId: Int, message: String)
 }
 
 public struct LevelSpec: Equatable, Codable, Sendable {
@@ -59,6 +60,34 @@ public struct LevelSpec: Equatable, Codable, Sendable {
     }
 
     public func toStageDefinition() throws -> StageDefinition {
+        guard id >= 1 && id <= SaveBounds.maxStageId else {
+            throw LevelSpecError.invalidField(stageId: id, message: "id must be in 1...\(SaveBounds.maxStageId)")
+        }
+        guard initialParity == 0 || initialParity == 1 else {
+            throw LevelSpecError.invalidField(stageId: id, message: "initialParity must be 0 or 1")
+        }
+        guard shotBudget >= 1 && shotBudget <= SaveBounds.maxShotCount else {
+            throw LevelSpecError.invalidField(stageId: id, message: "shotBudget must be in 1...\(SaveBounds.maxShotCount)")
+        }
+        guard parShots >= 1 && parShots <= SaveBounds.maxShotCount else {
+            throw LevelSpecError.invalidField(stageId: id, message: "parShots must be in 1...\(SaveBounds.maxShotCount)")
+        }
+        if let interval = ceilingDropInterval, !(1...SaveBounds.maxShotCount).contains(interval) {
+            throw LevelSpecError.invalidField(stageId: id, message: "ceilingDropInterval must be in 1...\(SaveBounds.maxShotCount)")
+        }
+        guard starThresholds.count == 3,
+              starThresholds.allSatisfy({ $0 >= 1 && $0 <= SaveBounds.maxScore }),
+              starThresholds[0] < starThresholds[1] && starThresholds[1] < starThresholds[2]
+        else {
+            throw LevelSpecError.invalidField(stageId: id, message: "starThresholds must be 3 strictly ascending ints in 1...\(SaveBounds.maxScore)")
+        }
+        guard specialProbability.isFinite && specialProbability >= 0.0 && specialProbability <= 1.0 else {
+            throw LevelSpecError.invalidField(stageId: id, message: "specialProbability must be in 0.0...1.0")
+        }
+        guard !rows.isEmpty && rows.count <= 24 else {
+            throw LevelSpecError.invalidField(stageId: id, message: "rows must contain 1...24 rows")
+        }
+
         var layout: [HexCoord: BubbleKind] = [:]
         var usedColors = Set<BubbleColor>()
 

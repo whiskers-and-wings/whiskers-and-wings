@@ -83,6 +83,12 @@ class CompileLevelPackTests(unittest.TestCase):
         issues = compile_level_pack.validate_level(self._valid_level(rows=["RRBBGGYYPPR", "..........", "...~RR....."]))
         self.assertEqual(issues, [])
 
+        # C12: upper bounds match Swift Int / SaveBounds limits.
+        issues = compile_level_pack.validate_level(self._valid_level(ceilingDropInterval=9223372036854775807))
+        self.assertTrue(any("ceilingDropInterval" in e for e in issues))
+        issues = compile_level_pack.validate_level(self._valid_level(starThresholds=[1, 2, 9223372036854775808]))
+        self.assertTrue(any("starThresholds" in e for e in issues))
+
 
 if __name__ == "__main__":
     unittest.main()

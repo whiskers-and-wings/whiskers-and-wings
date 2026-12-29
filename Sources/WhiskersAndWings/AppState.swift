@@ -422,8 +422,23 @@ public final class AppState: ObservableObject {
 
     public init(userDefaults: UserDefaults = .standard, initialScreen: AppScreen = .home) {
         self.userDefaults = userDefaults
+        let today = DailyChallenge.todayDateKey()
         let loadedPrefs = GamePreferences.decode(from: userDefaults.data(forKey: GamePreferences.storageKey))
-        var loadedProgress = PlayerProgress.decode(from: userDefaults.data(forKey: PlayerProgress.storageKey))
+        var loadedProgress: PlayerProgress
+        let loadedRun: SavedRunSnapshot?
+        if let checkpoint = PersistedCheckpoint.decode(
+            from: userDefaults.data(forKey: PersistedCheckpoint.storageKey),
+            todayDateKey: today
+        ) {
+            loadedProgress = checkpoint.progress
+            loadedRun = checkpoint.activeRun
+        } else {
+            loadedProgress = PlayerProgress.decode(from: userDefaults.data(forKey: PlayerProgress.storageKey))
+            loadedRun = SavedRunSnapshot.decode(
+                from: userDefaults.data(forKey: SavedRunSnapshot.storageKey),
+                todayDateKey: today
+            )
+        }
         _ = loadedProgress.evaluateSanctuaryUnlocks()
         self.preferences = loadedPrefs
         self.progress = loadedProgress
@@ -438,10 +453,7 @@ public final class AppState: ObservableObject {
         self.engine = initialEngine
         self.displayCameraTopRow = initialEngine.cameraTopRow
         self.selectedWorld = stage.world
-        self.savedRunSnapshot = SavedRunSnapshot.decode(
-            from: userDefaults.data(forKey: SavedRunSnapshot.storageKey),
-            todayDateKey: DailyChallenge.todayDateKey()
-        )
+        self.savedRunSnapshot = loadedRun
         self.screen = initialScreen
     }
 
@@ -561,11 +573,16 @@ public final class AppState: ObservableObject {
         announce("Following each sanctuary's founding companion. Now with \(founder.name).")
     }
 
+    private func persistCheckpoint() {
+        let envelope = PersistedCheckpoint(progress: progress, activeRun: savedRunSnapshot)
+        userDefaults.set(envelope.encode(), forKey: PersistedCheckpoint.storageKey)
+    }
+
     public func saveActiveRunSnapshot() {
         guard screen == .playing else { return }
         if let snapshot = engine.makeSnapshot() {
             savedRunSnapshot = snapshot
-            userDefaults.set(snapshot.encode(), forKey: SavedRunSnapshot.storageKey)
+            persistCheckpoint()
         } else if engine.status == .won || engine.status == .lost {
             clearSavedRunSnapshot()
         }
@@ -574,6 +591,7 @@ public final class AppState: ObservableObject {
     public func clearSavedRunSnapshot() {
         savedRunSnapshot = nil
         userDefaults.removeObject(forKey: SavedRunSnapshot.storageKey)
+        persistCheckpoint()
     }
 
     public func resumeSavedRun() {
@@ -629,8 +647,10 @@ public final class AppState: ObservableObject {
 
     public func resetAllProgress() {
         progress = PlayerProgress()
-        saveProgress()
-        clearSavedRunSnapshot()
+        savedRunSnapshot = nil
+        userDefaults.removeObject(forKey: PlayerProgress.storageKey)
+        userDefaults.removeObject(forKey: SavedRunSnapshot.storageKey)
+        persistCheckpoint()
         lastUnlockedFact = nil
         lastUnlockedAnimals = []
         selectedWorld = .redPandaGrove
@@ -664,7 +684,7 @@ public final class AppState: ObservableObject {
     }
 
     public func saveProgress() {
-        userDefaults.set(progress.encode(), forKey: PlayerProgress.storageKey)
+        persistCheckpoint()
     }
 
     public func dismissMechanicTip() {
@@ -1634,13 +1654,12 @@ public final class AppState: ObservableObject {
         wasFireball: Bool,
         preScrollCameraTopRow: Double
     ) {
-        // Atomically debit inventory-funded tray boosters on shot resolution alongside progress/run saves.
+        // Atomically debit inventory-funded tray boosters and commit progress + board snapshot in ONE checkpoint write.
         let wasTrayOrBeamShot = (engine.lastFiredTrayBooster != nil) || engine.lastFiredBoosterWasFree || (resolution.beamKindFired != nil) || wasFireball
         if let tray = engine.lastFiredTrayBooster, !engine.lastFiredBoosterWasFree {
             _ = progress.consumeBooster(tray)
         }
         progress.recordShotResolution(resolution, runBankShots: engine.bankShotCount)
-        saveProgress()
         if !reduceMotionEnabled && resolution.statusAfterShot == .ready && !wasTrayOrBeamShot {
             reloadAnimElapsed = 0.0
         }
@@ -2039,7 +2058,7 @@ public final class AppState: ObservableObject {
 
         switch resolution.statusAfterShot {
         case .won:
-            clearSavedRunSnapshot()
+            savedRunSnapshot = nil
             var grantNotes: [String] = []
             switch engine.mode {
             case let .puzzle(stageId):
@@ -2059,7 +2078,6 @@ public final class AppState: ObservableObject {
                 if let diversity = progress.grantDiversityWinIfNew(companionId: activeCompanion.id) {
                     grantNotes.append("+1 \(diversity.kind.displayName) (\(activeCompanion.name) Gift)")
                 }
-                saveProgress()
                 lastUnlockedFact = AnimalFactCatalog.fact(forStageId: stageId)
             case let .daily(dateKey, _):
                 let firstToday = (progress.dailyBestScores[dateKey] == nil)
@@ -2069,7 +2087,6 @@ public final class AppState: ObservableObject {
                     progress.grantBooster(.bomb, count: 1)
                     grantNotes.append("Daily Reward: +1 Rainbow, +1 Bomb")
                 }
-                saveProgress()
                 lastUnlockedFact = AnimalFactCatalog.dailyFact(forDateKey: dateKey)
             case .endless:
                 break
@@ -2116,7 +2133,8 @@ public final class AppState: ObservableObject {
             }
             emitSound(.stageWin)
             emitHaptic(.win)
-            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false)
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false, persist: false)
+            persistCheckpoint()
             var message = "Stage cleared! Score \(engine.score)."
             if let fact = lastUnlockedFact {
                 message += " New field note discovered: \(fact.title)."
@@ -2126,17 +2144,14 @@ public final class AppState: ObservableObject {
             }
             announce(message)
         case .lost:
-            clearSavedRunSnapshot()
+            savedRunSnapshot = nil
             switch engine.mode {
             case let .puzzle(stageId):
                 progress.recordStageLoss(stageId: stageId)
-                saveProgress()
             case .daily:
                 progress.recordLevelLoss()
-                saveProgress()
             case let .endless(seed):
                 progress.recordEndlessScore(engine.score, seed: seed)
-                saveProgress()
             }
             companionMoodTimer = 0
             if companionMood != .danger {
@@ -2144,7 +2159,8 @@ public final class AppState: ObservableObject {
             }
             emitSound(.gameOver)
             emitHaptic(.lose)
-            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false)
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false, persist: false)
+            persistCheckpoint()
             let outOfShots = engine.remainingShotBudget == 0 && !engine.hasReachedDangerLine
             var message = outOfShots
                 ? "Out of shots. Final score \(engine.score)."
@@ -2154,10 +2170,11 @@ public final class AppState: ObservableObject {
             }
             announce(message)
         case .ready, .firing:
-            saveActiveRunSnapshot()
+            if screen == .playing {
+                savedRunSnapshot = engine.makeSnapshot()
+            }
             if case let .endless(seed) = engine.mode, engine.score > progress.endlessHighScore {
                 progress.recordEndlessScore(engine.score, seed: seed)
-                saveProgress()
             }
             if !wasBeamReady && engine.beamReady {
                 beamReadyPulseRemaining = 0.90
@@ -2172,7 +2189,8 @@ public final class AppState: ObservableObject {
                     activeMechanicTip = .fireball
                 }
             }
-            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: true)
+            let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: true, persist: false)
+            persistCheckpoint()
             var segments: [String] = []
             if !announcementParts.isEmpty {
                 segments.append(announcementParts.joined(separator: ", "))
@@ -2188,10 +2206,12 @@ public final class AppState: ObservableObject {
         syncSimulationEffectFlags()
     }
 
-    private func checkAndNotifySanctuaryUnlocks(showToast: Bool) -> String? {
+    private func checkAndNotifySanctuaryUnlocks(showToast: Bool, persist: Bool = true) -> String? {
         let newlyIds = progress.evaluateSanctuaryUnlocks()
         guard !newlyIds.isEmpty else { return nil }
-        saveProgress()
+        if persist {
+            saveProgress()
+        }
         let unlocked = newlyIds.compactMap { SanctuaryCatalog.animal(id: $0) }
         guard let first = unlocked.first else { return nil }
         lastUnlockedAnimals.append(contentsOf: unlocked)

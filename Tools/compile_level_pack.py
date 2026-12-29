@@ -134,17 +134,17 @@ def validate_and_normalize_level(level: dict) -> tuple[dict | None, list[str]]:
         issues.append(f"Stage {stage_id}: specialProbability must be a number in 0.0..1.0")
 
     ceiling_drop = level.get("ceilingDropInterval", None)
-    if ceiling_drop is not None and (not isinstance(ceiling_drop, int) or isinstance(ceiling_drop, bool) or ceiling_drop < 1):
-        issues.append(f"Stage {stage_id}: ceilingDropInterval must be null or integer >= 1")
+    if ceiling_drop is not None and (not isinstance(ceiling_drop, int) or isinstance(ceiling_drop, bool) or not (1 <= ceiling_drop <= 500)):
+        issues.append(f"Stage {stage_id}: ceilingDropInterval must be null or integer in 1..500")
 
     stars = level["starThresholds"]
     if (
         not isinstance(stars, list)
         or len(stars) != 3
-        or not all(isinstance(s, int) and not isinstance(s, bool) and s > 0 for s in stars)
+        or not all(isinstance(s, int) and not isinstance(s, bool) and 1 <= s <= 100_000_000 for s in stars)
         or not (stars[0] < stars[1] < stars[2])
     ):
-        issues.append(f"Stage {stage_id}: starThresholds must be 3 strictly ascending positive integers")
+        issues.append(f"Stage {stage_id}: starThresholds must be 3 strictly ascending integers in 1..100000000")
 
     objective_kind = level.get("objectiveKind", "clearAll")
     if not isinstance(objective_kind, str) or objective_kind not in VALID_OBJECTIVES:

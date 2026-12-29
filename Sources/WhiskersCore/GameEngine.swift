@@ -242,8 +242,9 @@ public struct GameEngine: Equatable, Sendable {
         }
         self.shotsFired = 0
         self.bonusShotsAwarded = 0
-        self.remainingShots = stage.shotBudget + (companionTrait == .extraCeilingShot ? 2 : 0)
-        self.shotsUntilCeilingDrop = (stage.ceilingDropInterval ?? stage.shotsPerCeilingDrop) + (companionTrait == .extraCeilingShot ? 1 : 0)
+        self.remainingShots = SaveBounds.clamp(stage.shotBudget, min: 1, max: SaveBounds.maxShotCount) + (companionTrait == .extraCeilingShot ? 2 : 0)
+        let baseInterval = SaveBounds.clamp(stage.ceilingDropInterval ?? stage.shotsPerCeilingDrop, min: 1, max: SaveBounds.maxShotCount)
+        self.shotsUntilCeilingDrop = SaveBounds.satAdd(baseInterval, companionTrait == .extraCeilingShot ? 1 : 0, limit: SaveBounds.maxShotCount + 1)
         self.missesUntilRowPush = 0
         self.poppedCount = 0
         self.droppedCount = 0
@@ -1240,7 +1241,7 @@ public struct GameEngine: Equatable, Sendable {
                 popStreakCharge = 0
                 comboCharge = 0
             }
-        } else if beamKindFired != nil && !didPop && !lastFiredBoosterWasFree && !freeBeamReady {
+        } else if beamKindFired != nil && !didPop && !freeBeamReady {
             popStreakCharge = 0
             comboCharge = 0
         }

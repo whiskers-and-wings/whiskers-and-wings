@@ -285,4 +285,44 @@ final class BoosterParityTests: XCTestCase {
             XCTAssertTrue(restored.equippedBoosterFromInventory)
         }
     }
+
+    func testSuperBeamMissResetsPartialStreakButPreservesEarnedFreeBeam() {
+        let stage = StageDefinition(
+            id: 975, world: .redPandaGrove, stageInWorld: 1, name: "Super Beam Streak Rule",
+            shotsPerCeilingDrop: 12, allowSpecials: false, specialProbability: 0.0, parShots: 10,
+            layout: [HexCoord(row: 0, col: 0): .color(.green)],
+            palette: [.red, .green], shotBudget: 10
+        )
+        // Partial streak 6 (default) resets to 0 on non-popping Super Beam miss.
+        var defaultEngine = GameEngine(customStage: stage, seed: 75, superBeamAvailable: true)
+        defaultEngine.debugSetPopStreakCharge(6)
+        XCTAssertTrue(defaultEngine.equipSuperBeam())
+        defaultEngine.setAimAngle(25.0 * .pi / 180.0)
+        XCTAssertTrue(defaultEngine.fire())
+        let miss1 = stepUntilSettled(&defaultEngine)!
+        XCTAssertTrue(miss1.popped.isEmpty)
+        XCTAssertEqual(defaultEngine.popStreakCharge, 0)
+        XCTAssertEqual(defaultEngine.comboCharge, 0)
+        XCTAssertFalse(defaultEngine.freeBeamReady)
+
+        // Partial streak 4 (Quick Spark / fasterFireball) resets to 0 on Super Beam miss.
+        var perkEngine = GameEngine(customStage: stage, seed: 76, companionTrait: .fasterFireball, superBeamAvailable: true)
+        perkEngine.debugSetPopStreakCharge(4)
+        XCTAssertTrue(perkEngine.equipSuperBeam())
+        perkEngine.setAimAngle(25.0 * .pi / 180.0)
+        XCTAssertTrue(perkEngine.fire())
+        let miss2 = stepUntilSettled(&perkEngine)!
+        XCTAssertTrue(miss2.popped.isEmpty)
+        XCTAssertEqual(perkEngine.popStreakCharge, 0)
+        XCTAssertFalse(perkEngine.freeBeamReady)
+
+        // Already-earned free Beam (7/7) survives a non-popping Super Beam miss.
+        var earnedEngine = GameEngine(customStage: stage, seed: 77, superBeamAvailable: true)
+        earnedEngine.debugSetPopStreakCharge(7)
+        XCTAssertTrue(earnedEngine.equipSuperBeam())
+        earnedEngine.setAimAngle(25.0 * .pi / 180.0)
+        XCTAssertTrue(earnedEngine.fire())
+        _ = stepUntilSettled(&earnedEngine)
+        XCTAssertTrue(earnedEngine.freeBeamReady)
+    }
 }

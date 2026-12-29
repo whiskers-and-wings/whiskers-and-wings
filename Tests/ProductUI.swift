@@ -450,21 +450,27 @@ struct ProductUI {
         precondition(rmState.openingPanElapsed < 0, "Opening pan must not run when Reduce Motion is enabled before launch")
         precondition(rmState.displayCameraTopRow == rmState.engine.cameraTopRow, "Camera must start settled under Reduce Motion")
 
-        // Verify C02 pre-flight funding guard & atomic settlement debit on AppState.
-        let fundState = AppState(userDefaults: EphemeralUserDefaults(), initialScreen: .home)
+        // Verify C02 single-write atomic checkpointing across reload (progress + board always agree).
+        let sharedDefaults = EphemeralUserDefaults()
+        let fundState = AppState(userDefaults: sharedDefaults, initialScreen: .home)
         fundState.enableVoiceOverAnnouncements = false
         fundState.progress.boosterInventory.rainbow = 1
+        fundState.saveProgress()
         fundState.startPuzzle(stageId: 1)
         fundState.skipOpeningPan()
         fundState.equipTrayBooster(.rainbow)
         fundState.fireCurrentBubble()
         precondition(fundState.engine.status == .firing, "Funded Rainbow shot must fire")
-        precondition(fundState.progress.boosterInventory.rainbow == 1, "Inventory must not debit before shot settles")
+        let midFlightReload = AppState(userDefaults: sharedDefaults, initialScreen: .home)
+        precondition(midFlightReload.progress.boosterInventory.rainbow == 1, "Mid-flight reload must still show 1 Rainbow")
         for _ in 0..<180 {
             fundState.stepSimulation(dt: 1.0 / 60.0)
             if fundState.engine.status == .ready { break }
         }
-        precondition(fundState.progress.boosterInventory.rainbow == 0, "Inventory must debit atomically on shot settlement")
+        let settledReload = AppState(userDefaults: sharedDefaults, initialScreen: .home)
+        precondition(settledReload.progress.boosterInventory.rainbow == 0, "Post-settlement reload must show 0 Rainbows")
+        precondition(settledReload.savedRunSnapshot?.shotsFired == 1, "Post-settlement reload must include settled shot")
+        precondition(sharedDefaults.data(forKey: PersistedCheckpoint.storageKey) != nil, "Atomic checkpoint key must be written")
         fundState.engine.equipTrayBooster(.rainbow)
         fundState.fireCurrentBubble()
         precondition(fundState.engine.status == .ready, "Unfunded armed Rainbow shot must not fire")
