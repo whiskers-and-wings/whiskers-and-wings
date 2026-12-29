@@ -31,3 +31,16 @@ All macOS build products, SwiftPM intermediates, and Clang/SwiftPM caches MUST l
 
 ### Live / physical-device checks (separate evidence; never implied by offline passes)
 - Subjective game feel, aiming precision, frame pacing, haptics, audio auditioning, VoiceOver, and physical iPhone/iPad deployment (`run-device.sh`).
+
+## TestFlight Archive & Upload
+
+Use [../archive-testflight.sh](../archive-testflight.sh) to generate the Xcode project, build a Release `iphoneos` archive under `~/Library/Developer/Projects/WhiskersAndWings/Build/TestFlight/`, verify strict iOS signing and bundled assets (`Info.plist`, `PrivacyInfo.xcprivacy`, 18 companion PNGs, 3 backdrop PNGs, and `curated_campaign.json`), copy the `.xcarchive` into Xcode Organizer, and optionally upload to App Store Connect with `--upload`:
+
+```bash
+bash archive-testflight.sh [--upload] TEAM_ID BUNDLE_ID [BUILD_NUMBER]
+```
+
+Authentication options (mutually exclusive):
+- **Ephemeral `pass`-backed API key (recommended — no plaintext `.p8` at rest):** Set `ASC_PASS_PREFIX` (reads `<prefix>-key-id`, `<prefix>-issuer-id`, and `<prefix>-private-key`) and optionally `ASC_PASS_BIN` (defaults to `pass`). The script decrypts `AuthKey_<ID>.p8` with `0600` permissions inside a `0700` temp directory outside the repo root only while `xcodebuild` runs, then removes it on `EXIT`/`INT`/`TERM`.
+- **Static API key file:** Set `ASC_KEY_PATH` (must reside outside the repository root), `ASC_KEY_ID`, and `ASC_ISSUER_ID`.
+- **Xcode account auth:** Leave all `ASC_*` variables unset to use the signed-in Xcode Apple Account via `-allowProvisioningUpdates`.
