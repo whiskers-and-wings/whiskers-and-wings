@@ -204,6 +204,13 @@ struct WorldSelectView: View {
         if vals.contains(where: { if case .ice = $0 { return true }; return false }) { result.append(("snowflake", "Ice")) }
         if vals.contains(.lightning) { result.append(("bolt.fill", "Lightning")) }
         if vals.contains(where: { if case .chameleon = $0 { return true }; return false }) { result.append(("circle.lefthalf.filled", "Chameleon")) }
+        if vals.contains(where: { if case .wood = $0 { return true }; return false }) { result.append(("square.grid.2x2.fill", "Wood")) }
+        if vals.contains(.cloud) { result.append(("cloud.fill", "Cloud")) }
+        if vals.contains(where: { if case .blackHole = $0 { return true }; return false }) { result.append(("circle.dashed.inset.filled", "Black Hole")) }
+        if vals.contains(where: { if case .ghost = $0 { return true }; return false }) { result.append(("sparkles.rectangle.stack", "Ghost")) }
+        if vals.contains(where: { if case .duo = $0 { return true }; return false }) { result.append(("circle.circle.fill", "Duo")) }
+        if vals.contains(where: { if case .paint = $0 { return true }; return false }) { result.append(("drop.fill", "Paint")) }
+        if vals.contains(.bomb) { result.append(("flame.fill", "Bomb")) }
         return result
     }
 

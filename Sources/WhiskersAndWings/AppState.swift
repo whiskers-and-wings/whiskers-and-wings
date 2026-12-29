@@ -622,6 +622,41 @@ public final class AppState: ObservableObject {
            values.contains(where: { if case .chameleon = $0 { return true }; return false }) {
             queue.append(.chameleon)
         }
+        if !progress.seenMechanicTips.contains(.wood),
+           values.contains(where: { if case .wood = $0 { return true }; return false }) {
+            queue.append(.wood)
+        }
+        if !progress.seenMechanicTips.contains(.cloud), values.contains(.cloud) {
+            queue.append(.cloud)
+        }
+        if !progress.seenMechanicTips.contains(.blackHole),
+           values.contains(where: { if case .blackHole = $0 { return true }; return false }) {
+            queue.append(.blackHole)
+        }
+        if !progress.seenMechanicTips.contains(.ghost),
+           values.contains(where: { if case .ghost = $0 { return true }; return false }) {
+            queue.append(.ghost)
+        }
+        if !progress.seenMechanicTips.contains(.duo),
+           values.contains(where: { if case .duo = $0 { return true }; return false }) {
+            queue.append(.duo)
+        }
+        if !progress.seenMechanicTips.contains(.paint),
+           values.contains(where: { if case .paint = $0 { return true }; return false }) {
+            queue.append(.paint)
+        }
+        if !progress.seenMechanicTips.contains(.moveModifiers),
+           values.contains(where: {
+               switch $0 {
+               case .plusMoves, .minusMoves: return true
+               default: return false
+               }
+           }) {
+            queue.append(.moveModifiers)
+        }
+        if !progress.seenMechanicTips.contains(.boardBomb), values.contains(.bomb) {
+            queue.append(.boardBomb)
+        }
         if !queue.isEmpty {
             activeMechanicTip = queue.removeFirst()
             pendingMechanicTips = queue

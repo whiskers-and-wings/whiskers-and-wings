@@ -34,14 +34,27 @@ public enum BubbleKind: Equatable, Hashable, Codable, Sendable {
     case lightning
     case chameleon(BubbleColor, BubbleColor)
     case fireball
+    case wood(hits: Int)
+    case cloud
+    case blackHole(active: Bool, switches: Bool)
+    case ghost(color: BubbleColor, solid: Bool)
+    case duo(outer: BubbleColor, inner: BubbleColor)
+    case paint(BubbleColor)
+    case plusMoves(BubbleColor, Int)
+    case minusMoves(BubbleColor, Int)
 
-    /// Active matchable color for regular and chameleon bubbles.
-    /// Frozen `.ice` bubbles return `nil` until cracked.
+    /// Active matchable color for regular, chameleon, solid ghost, duo outer shell, paint, and move-modifier bubbles.
+    /// Frozen `.ice`, faded `.ghost`, `.stone`, `.wood`, `.cloud`, and `.blackHole` return `nil`.
     public var bubbleColor: BubbleColor? {
         switch self {
         case let .color(c): return c
         case let .chameleon(active, _): return active
-        case .stone, .rainbow, .bomb, .ice, .lightning, .fireball:
+        case let .ghost(c, solid): return solid ? c : nil
+        case let .duo(outer, _): return outer
+        case let .paint(c): return c
+        case let .plusMoves(c, _): return c
+        case let .minusMoves(c, _): return c
+        case .stone, .rainbow, .bomb, .ice, .lightning, .fireball, .wood, .cloud, .blackHole:
             return nil
         }
     }
@@ -56,6 +69,23 @@ public enum BubbleKind: Equatable, Hashable, Codable, Sendable {
         case .lightning: return "Lightning"
         case let .chameleon(a, b): return "Chameleon \(a.displayName) and \(b.displayName)"
         case .fireball: return "Fireball"
+        case let .wood(hits): return hits >= 2 ? "Wood block, 2 hits left" : "Cracked wood block, 1 hit left"
+        case .cloud: return "Cloud anchor"
+        case let .blackHole(active, switches):
+            if switches {
+                return active ? "Switching black hole, active" : "Switching black hole, dormant"
+            }
+            return active ? "Black hole" : "Dormant black hole"
+        case let .ghost(c, solid):
+            return solid ? "Ghost \(c.displayName), solid" : "Ghost \(c.displayName), faded"
+        case let .duo(outer, inner):
+            return "Duo \(outer.displayName) over \(inner.displayName)"
+        case let .paint(c):
+            return "Paint \(c.displayName)"
+        case let .plusMoves(c, n):
+            return "Plus \(n) shots \(c.displayName)"
+        case let .minusMoves(c, n):
+            return "Minus \(n) shots \(c.displayName)"
         }
     }
 }
@@ -241,6 +271,14 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
     case lightning
     case chameleon
     case fireball
+    case wood
+    case cloud
+    case blackHole
+    case ghost
+    case duo
+    case paint
+    case moveModifiers
+    case boardBomb
 
     public var title: String {
         switch self {
@@ -252,13 +290,21 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
         case .lightning: return "Lightning Row Zap"
         case .chameleon: return "Chameleon Color Shifters"
         case .fireball: return "Column Beam Ready"
+        case .wood: return "Cedar Wood Blocks"
+        case .cloud: return "Sky Cloud Anchors"
+        case .blackHole: return "Shadow Black Holes"
+        case .ghost: return "Phase-Shifting Ghosts"
+        case .duo: return "Nested Duo Pods"
+        case .paint: return "Pollen Paint Blooms"
+        case .moveModifiers: return "Plus & Minus Shot Bubbles"
+        case .boardBomb: return "On-Board Bomb"
         }
     }
 
     public var body: String {
         switch self {
         case .basics:
-            return "Drag to preview bank shots, pull below the launcher to cancel, and tap Swap to switch bubbles."
+            return "Drag to preview bank shots, tap the launcher ring to swap, and pull below the launcher to cancel."
         case .stone:
             return "Stone tiles never color-match. Pop the bubbles holding them up to drop them—or blast through with Bombs, Lightning, or Column Beam!"
         case .rescueLanterns:
@@ -273,6 +319,22 @@ public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
             return "Chameleon bubbles swap to their rim pip color after every shot. Plan one move ahead!"
         case .fireball:
             return "Tap Beam (or press F) to equip a piercing laser column, aim straight through the stack, or tap Cancel anytime."
+        case .wood:
+            return "Hit or pop next to Cedar Wood to crack and break it open."
+        case .cloud:
+            return "Cloud anchors hold up bubbles around them even off the ceiling. Clear the cloud to drop the island!"
+        case .blackHole:
+            return "Active Black Holes swallow unmatched shots nearby. Switching holes turn dormant every other shot."
+        case .ghost:
+            return "Ghost bubbles alternate between solid and faded each shot. Match them when solid!"
+        case .duo:
+            return "Duo bubbles reveal a second color inside when matched once."
+        case .paint:
+            return "Popping a Paint bubble splashes adjacent regular bubbles with its color!"
+        case .moveModifiers:
+            return "Match +2 bubbles for extra shots! Avoid popping -2 bubbles—drop them from above to stay safe."
+        case .boardBomb:
+            return "Hit or pop beside an on-board Bomb to trigger a wide 2-ring blast!"
         }
     }
 }
@@ -595,6 +657,8 @@ public struct AimGuide: Equatable, Sendable {
     public let predictedSnapCoord: HexCoord?
     public let predictedMatchCoords: Set<HexCoord>
     public let predictedBeamCoords: Set<HexCoord>
+    public let predictedBlastCoords: Set<HexCoord>
+    public let predictedRowCoords: Set<HexCoord>
     public let beamEndpoint: Point2D?
 
     public init(
@@ -603,6 +667,8 @@ public struct AimGuide: Equatable, Sendable {
         predictedSnapCoord: HexCoord? = nil,
         predictedMatchCoords: Set<HexCoord> = [],
         predictedBeamCoords: Set<HexCoord> = [],
+        predictedBlastCoords: Set<HexCoord> = [],
+        predictedRowCoords: Set<HexCoord> = [],
         beamEndpoint: Point2D? = nil
     ) {
         self.points = points
@@ -610,6 +676,8 @@ public struct AimGuide: Equatable, Sendable {
         self.predictedSnapCoord = predictedSnapCoord
         self.predictedMatchCoords = predictedMatchCoords
         self.predictedBeamCoords = predictedBeamCoords
+        self.predictedBlastCoords = predictedBlastCoords
+        self.predictedRowCoords = predictedRowCoords
         self.beamEndpoint = beamEndpoint
     }
 }
@@ -659,6 +727,14 @@ public struct ShotResolution: Equatable, Sendable {
     public let popped: [BubblePlacement]
     public let dropped: [BubblePlacement]
     public let crackedIce: [BubblePlacement]
+    public let crackedWood: [BubblePlacement]
+    public let destroyedWood: [BubblePlacement]
+    public let dissipatedClouds: [BubblePlacement]
+    public let blackHoleSwallowed: Bool
+    public let blackHoleCoord: HexCoord?
+    public let paintSplashed: [BubblePlacement]
+    public let shedDuo: [BubblePlacement]
+    public let movesDelta: Int
     public let lightningRows: [Int]
     public let lightningVisualYs: [Double]
     public let bucketHits: [Int]
@@ -688,6 +764,14 @@ public struct ShotResolution: Equatable, Sendable {
         popped: [BubblePlacement],
         dropped: [BubblePlacement],
         crackedIce: [BubblePlacement] = [],
+        crackedWood: [BubblePlacement] = [],
+        destroyedWood: [BubblePlacement] = [],
+        dissipatedClouds: [BubblePlacement] = [],
+        blackHoleSwallowed: Bool = false,
+        blackHoleCoord: HexCoord? = nil,
+        paintSplashed: [BubblePlacement] = [],
+        shedDuo: [BubblePlacement] = [],
+        movesDelta: Int = 0,
         lightningRows: [Int] = [],
         lightningVisualYs: [Double] = [],
         bucketHits: [Int] = [],
@@ -716,6 +800,14 @@ public struct ShotResolution: Equatable, Sendable {
         self.popped = popped
         self.dropped = dropped
         self.crackedIce = crackedIce
+        self.crackedWood = crackedWood
+        self.destroyedWood = destroyedWood
+        self.dissipatedClouds = dissipatedClouds
+        self.blackHoleSwallowed = blackHoleSwallowed
+        self.blackHoleCoord = blackHoleCoord
+        self.paintSplashed = paintSplashed
+        self.shedDuo = shedDuo
+        self.movesDelta = movesDelta
         self.lightningRows = lightningRows
         self.lightningVisualYs = lightningVisualYs
         self.bucketHits = bucketHits

@@ -64,13 +64,16 @@ enum BubblePalette {
 
     static func accentColor(for kind: BubbleKind) -> Color {
         switch kind {
-        case let .color(c), let .ice(c), let .chameleon(c, _):
+        case let .color(c), let .ice(c), let .chameleon(c, _), let .ghost(c, _), let .duo(c, _), let .paint(c), let .plusMoves(c, _), let .minusMoves(c, _):
             return sphereColors(for: c).core
         case .stone: return Color(red: 0.48, green: 0.53, blue: 0.60)
         case .rainbow: return Color(red: 0.85, green: 0.42, blue: 0.98)
         case .bomb: return Color(red: 0.98, green: 0.42, blue: 0.18)
         case .lightning: return Color(red: 0.20, green: 0.88, blue: 1.00)
         case .fireball: return Color(red: 1.00, green: 0.52, blue: 0.10)
+        case .wood: return Color(red: 0.62, green: 0.40, blue: 0.22)
+        case .cloud: return Color(red: 0.82, green: 0.90, blue: 0.96)
+        case .blackHole: return Color(red: 0.24, green: 0.16, blue: 0.42)
         }
     }
 
@@ -413,6 +416,179 @@ enum BubblePalette {
                 Path(ellipseIn: CGRect(x: center.x - emberR, y: center.y - emberR, width: emberR * 2, height: emberR * 2)),
                 with: .color(.white.opacity(0.90))
             )
+
+        case let .wood(hits):
+            let woodGrad = Gradient(stops: [
+                .init(color: Color(red: 0.78, green: 0.58, blue: 0.36), location: 0.0),
+                .init(color: Color(red: 0.56, green: 0.36, blue: 0.19), location: 0.58),
+                .init(color: Color(red: 0.33, green: 0.19, blue: 0.09), location: 1.0),
+            ])
+            context.fill(
+                circle,
+                with: .radialGradient(
+                    woodGrad,
+                    center: CGPoint(x: center.x - radius * 0.25, y: center.y - radius * 0.25),
+                    startRadius: radius * 0.08,
+                    endRadius: radius * 1.1
+                )
+            )
+            context.stroke(circle, with: .color(Color(red: 0.26, green: 0.14, blue: 0.06)), lineWidth: max(1.4, radius * 0.11))
+            // Wood grain rings
+            for ringScale in [0.68, 0.42] as [CGFloat] {
+                let r = radius * ringScale
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                    with: .color(Color(red: 0.30, green: 0.17, blue: 0.08).opacity(0.45)),
+                    lineWidth: max(1.0, radius * 0.06)
+                )
+            }
+            if hits <= 1 {
+                var crack = Path()
+                crack.move(to: CGPoint(x: center.x - radius * 0.58, y: center.y - radius * 0.42))
+                crack.addLine(to: CGPoint(x: center.x - radius * 0.05, y: center.y - radius * 0.02))
+                crack.addLine(to: CGPoint(x: center.x + radius * 0.52, y: center.y + radius * 0.46))
+                crack.move(to: CGPoint(x: center.x - radius * 0.05, y: center.y - radius * 0.02))
+                crack.addLine(to: CGPoint(x: center.x + radius * 0.38, y: center.y - radius * 0.48))
+                context.stroke(crack, with: .color(.black.opacity(0.85)), lineWidth: max(1.5, radius * 0.12))
+            }
+
+        case .cloud:
+            let cloudGrad = Gradient(stops: [
+                .init(color: Color.white.opacity(0.96), location: 0.0),
+                .init(color: Color(red: 0.85, green: 0.92, blue: 0.98).opacity(0.92), location: 0.65),
+                .init(color: Color(red: 0.64, green: 0.77, blue: 0.90).opacity(0.88), location: 1.0),
+            ])
+            context.fill(circle, with: .radialGradient(cloudGrad, center: CGPoint(x: center.x, y: center.y - radius * 0.2), startRadius: radius * 0.1, endRadius: radius * 1.1))
+            for (ox, oy, rr) in [(-0.42, 0.08, 0.42), (0.0, -0.22, 0.52), (0.42, 0.10, 0.40), (0.0, 0.24, 0.44)] as [(CGFloat, CGFloat, CGFloat)] {
+                let pr = radius * rr
+                let pCenter = CGPoint(x: center.x + radius * ox, y: center.y + radius * oy)
+                context.fill(Path(ellipseIn: CGRect(x: pCenter.x - pr, y: pCenter.y - pr, width: pr * 2, height: pr * 2)), with: .color(.white.opacity(0.90)))
+            }
+            context.stroke(circle, with: .color(Color(red: 0.45, green: 0.62, blue: 0.80).opacity(0.65)), lineWidth: max(1.2, radius * 0.08))
+
+        case let .blackHole(active, switches):
+            let swirl = Angle(radians: active ? time * 3.2 : time * 0.4)
+            let holeGrad = Gradient(colors: active ? [
+                Color(red: 0.58, green: 0.26, blue: 0.94),
+                Color(red: 0.16, green: 0.07, blue: 0.30),
+                Color.black,
+                Color(red: 0.46, green: 0.16, blue: 0.78),
+            ] : [
+                Color(red: 0.42, green: 0.42, blue: 0.50),
+                Color(red: 0.22, green: 0.22, blue: 0.28),
+                Color(red: 0.32, green: 0.32, blue: 0.40),
+            ])
+            context.fill(circle, with: .conicGradient(holeGrad, center: center, angle: swirl))
+            let coreR = radius * (active ? 0.52 : 0.36)
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - coreR, y: center.y - coreR, width: coreR * 2, height: coreR * 2)),
+                with: .color(active ? Color.black : Color(red: 0.16, green: 0.16, blue: 0.22))
+            )
+            context.stroke(
+                circle,
+                with: .color(active ? Color(red: 0.80, green: 0.46, blue: 1.0).opacity(0.92) : Color.white.opacity(0.45)),
+                style: StrokeStyle(lineWidth: max(1.5, radius * 0.12), dash: switches ? [4, 3] : [])
+            )
+
+        case let .ghost(color, solid):
+            context.drawLayer { ghostLayer in
+                ghostLayer.opacity = solid ? 1.0 : 0.36
+                drawColoredSphere(
+                    in: &ghostLayer,
+                    color: color,
+                    center: center,
+                    radius: radius,
+                    circle: circle,
+                    symbolMode: symbolMode,
+                    increaseContrast: increaseContrast,
+                    dark: dark
+                )
+            }
+            if !solid {
+                context.stroke(
+                    circle,
+                    with: .color(Color.white.opacity(0.75)),
+                    style: StrokeStyle(lineWidth: max(1.2, radius * 0.10), dash: [3, 3])
+                )
+            }
+
+        case let .duo(outer, inner):
+            drawColoredSphere(
+                in: &context,
+                color: outer,
+                center: center,
+                radius: radius,
+                circle: circle,
+                symbolMode: symbolMode,
+                increaseContrast: increaseContrast,
+                dark: dark
+            )
+            let innerR = radius * 0.46
+            let innerRect = CGRect(x: center.x - innerR, y: center.y - innerR, width: innerR * 2, height: innerR * 2)
+            drawColoredSphere(
+                in: &context,
+                color: inner,
+                center: center,
+                radius: innerR,
+                circle: Path(ellipseIn: innerRect),
+                symbolMode: .off,
+                increaseContrast: increaseContrast,
+                dark: dark
+            )
+            context.stroke(Path(ellipseIn: innerRect), with: .color(.white.opacity(0.92)), lineWidth: max(1.4, radius * 0.10))
+
+        case let .paint(color):
+            drawColoredSphere(
+                in: &context,
+                color: color,
+                center: center,
+                radius: radius,
+                circle: circle,
+                symbolMode: symbolMode,
+                increaseContrast: increaseContrast,
+                dark: dark
+            )
+            // Pollen splash droplets rimming the paint bubble
+            for i in 0..<4 {
+                let a = Double(i) * (.pi * 0.5) + .pi * 0.25
+                let p = CGPoint(x: center.x + CGFloat(cos(a)) * radius * 0.72, y: center.y + CGFloat(sin(a)) * radius * 0.72)
+                let dr = max(2.0, radius * 0.18)
+                context.fill(Path(ellipseIn: CGRect(x: p.x - dr, y: p.y - dr, width: dr * 2, height: dr * 2)), with: .color(.white.opacity(0.90)))
+            }
+
+        case let .plusMoves(color, delta):
+            drawColoredSphere(
+                in: &context,
+                color: color,
+                center: center,
+                radius: radius,
+                circle: circle,
+                symbolMode: .off,
+                increaseContrast: increaseContrast,
+                dark: dark
+            )
+            context.stroke(circle, with: .color(Color(red: 0.72, green: 1.0, blue: 0.65).opacity(0.95)), lineWidth: max(1.6, radius * 0.14))
+            let txt = Text("+\(delta)")
+                .font(.system(size: max(9, radius * 0.86), weight: .black, design: .rounded))
+                .foregroundColor(.white)
+            context.draw(txt, at: center, anchor: .center)
+
+        case let .minusMoves(color, delta):
+            drawColoredSphere(
+                in: &context,
+                color: color,
+                center: center,
+                radius: radius,
+                circle: circle,
+                symbolMode: .off,
+                increaseContrast: increaseContrast,
+                dark: dark
+            )
+            context.stroke(circle, with: .color(Color(red: 1.0, green: 0.36, blue: 0.36).opacity(0.95)), lineWidth: max(1.6, radius * 0.14))
+            let txt = Text("-\(delta)")
+                .font(.system(size: max(9, radius * 0.86), weight: .black, design: .rounded))
+                .foregroundColor(.white)
+            context.draw(txt, at: center, anchor: .center)
         }
     }
 

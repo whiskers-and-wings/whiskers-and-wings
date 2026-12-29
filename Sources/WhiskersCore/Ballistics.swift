@@ -248,11 +248,14 @@ public enum Ballistics {
             }
             let snapCoord = grid.nearestEmptyCoord(to: terminal, minRow: 0)
             var matched = Set<HexCoord>()
+            var blastCoords = Set<HexCoord>()
             if let snapCoord {
                 var previewGrid = grid
                 previewGrid.set(kind, at: snapCoord)
                 if kind == .bomb {
-                    matched = previewGrid.bombBlastCoords(around: snapCoord).subtracting([snapCoord])
+                    let ring2 = previewGrid.bombBlastCoords(around: snapCoord, radius: 2).subtracting([snapCoord])
+                    matched = ring2
+                    blastCoords = ring2
                 } else {
                     let cluster = previewGrid.matchingCluster(from: snapCoord)
                     if !cluster.isEmpty {
@@ -264,7 +267,8 @@ public enum Ballistics {
                 points: points,
                 bounced: bounces > 0,
                 predictedSnapCoord: snapCoord,
-                predictedMatchCoords: matched
+                predictedMatchCoords: matched,
+                predictedBlastCoords: blastCoords
             )
         }
 

@@ -208,7 +208,16 @@ public struct HexGrid: Equatable, Sendable, Codable {
                 present.insert(alternate)
             case let .ice(color):
                 present.insert(color)
-            case .stone, .rainbow, .bomb, .lightning, .fireball:
+            case let .ghost(color, _):
+                present.insert(color)
+            case let .duo(outer, inner):
+                present.insert(outer)
+                present.insert(inner)
+            case let .paint(color):
+                present.insert(color)
+            case let .plusMoves(color, _), let .minusMoves(color, _):
+                present.insert(color)
+            case .stone, .rainbow, .bomb, .lightning, .fireball, .wood, .cloud, .blackHole:
                 break
             }
         }
@@ -226,7 +235,16 @@ public struct HexGrid: Equatable, Sendable, Codable {
                 present.insert(alternate)
             case let .ice(color):
                 present.insert(color)
-            case .stone, .rainbow, .bomb, .lightning, .fireball:
+            case let .ghost(color, _):
+                present.insert(color)
+            case let .duo(outer, inner):
+                present.insert(outer)
+                present.insert(inner)
+            case let .paint(color):
+                present.insert(color)
+            case let .plusMoves(color, _), let .minusMoves(color, _):
+                present.insert(color)
+            case .stone, .rainbow, .bomb, .lightning, .fireball, .wood, .cloud, .blackHole:
                 break
             }
         }
@@ -241,9 +259,17 @@ public struct HexGrid: Equatable, Sendable, Codable {
         guard let startKind = cells[start] else { return [] }
 
         switch startKind {
-        case .stone, .bomb, .ice, .lightning, .fireball:
+        case .stone, .bomb, .ice, .lightning, .fireball, .wood, .cloud, .blackHole:
             return []
-        case let .color(targetColor), let .chameleon(targetColor, _):
+        case let .ghost(_, solid) where !solid:
+            return []
+        case let .color(targetColor),
+             let .chameleon(targetColor, _),
+             let .ghost(targetColor, _),
+             let .duo(targetColor, _),
+             let .paint(targetColor),
+             let .plusMoves(targetColor, _),
+             let .minusMoves(targetColor, _):
             let cluster = floodColorCluster(targetColor, startingFrom: start)
             return cluster.count >= 3 ? cluster : []
         case .rainbow:
@@ -293,16 +319,96 @@ public struct HexGrid: Equatable, Sendable, Codable {
         return visited
     }
 
-    /// 1-ring blast radius around `center` (including `center`, `.stone`, `.ice`, `.lightning`).
-    public func bombBlastCoords(around center: HexCoord) -> Set<HexCoord> {
-        var blasted = Set<HexCoord>()
-        if cells[center] != nil {
-            blasted.insert(center)
+    /// Multi-ring hex blast radius around `center` (defaults to 2-ring = up to 19 cells for Bubble Pop parity).
+    public func bombBlastCoords(around center: HexCoord, radius: Int = 2) -> Set<HexCoord> {
+        let clampedRadius = max(0, radius)
+        var visited = Set<HexCoord>()
+        var frontier: [(coord: HexCoord, depth: Int)] = [(center, 0)]
+        visited.insert(center)
+
+        var head = 0
+        while head < frontier.count {
+            let item = frontier[head]
+            head += 1
+            if item.depth >= clampedRadius { continue }
+            for neighbor in neighbors(of: item.coord) {
+                if visited.insert(neighbor).inserted {
+                    frontier.append((neighbor, item.depth + 1))
+                }
+            }
         }
-        for neighbor in neighbors(of: center) where cells[neighbor] != nil {
-            blasted.insert(neighbor)
+        return visited.filter { cells[$0] != nil }
+    }
+
+    /// Returns all occupied coordinates adjacent to `coords` satisfying `predicate`.
+    public func adjacentCoords(around coords: Set<HexCoord>, matching predicate: (BubbleKind) -> Bool) -> [HexCoord] {
+        var found = Set<HexCoord>()
+        for coord in coords {
+            for neighbor in neighbors(of: coord) {
+                if let kind = cells[neighbor], predicate(kind) {
+                    found.insert(neighbor)
+                }
+            }
         }
-        return blasted
+        return found.sorted()
+    }
+
+    /// Finds any on-board `.bomb` cells adjacent to `coords`.
+    public func adjacentBombCoords(around coords: Set<HexCoord>) -> [HexCoord] {
+        adjacentCoords(around: coords) { $0 == .bomb }
+    }
+
+    /// Finds any `.cloud` cells adjacent to `coords`.
+    public func adjacentCloudCoords(around coords: Set<HexCoord>) -> [HexCoord] {
+        adjacentCoords(around: coords) { $0 == .cloud }
+    }
+
+    /// Damages every `.wood(hits:)` cell in `targets` by 1 hit, returning `(cracked, destroyed)`.
+    public mutating func damageWood(at targets: Set<HexCoord>) -> (cracked: [BubblePlacement], destroyed: [BubblePlacement]) {
+        var cracked: [BubblePlacement] = []
+        var destroyed: [BubblePlacement] = []
+        for coord in targets.sorted() {
+            guard case let .wood(hits) = cells[coord] else { continue }
+            let pos = center(for: coord)
+            if hits > 1 {
+                let updated = BubbleKind.wood(hits: hits - 1)
+                cells[coord] = updated
+                cracked.append(BubblePlacement(coord: coord, kind: updated, position: pos))
+            } else {
+                cells.removeValue(forKey: coord)
+                destroyed.append(BubblePlacement(coord: coord, kind: .wood(hits: 1), position: pos))
+            }
+        }
+        return (cracked, destroyed)
+    }
+
+    /// Recolors every regular `.color(_)` neighbor around `source` to `color`.
+    public mutating func applyPaintSplash(from source: HexCoord, color: BubbleColor) -> [BubblePlacement] {
+        var splashed: [BubblePlacement] = []
+        for neighbor in neighbors(of: source).sorted() {
+            guard case let .color(existing) = cells[neighbor], existing != color else { continue }
+            let updated = BubbleKind.color(color)
+            cells[neighbor] = updated
+            splashed.append(BubblePlacement(coord: neighbor, kind: updated, position: center(for: neighbor)))
+        }
+        return splashed
+    }
+
+    /// Alternates every `.chameleon(a, b)` to `.chameleon(b, a)`, flips `.ghost(c, solid)` phase,
+    /// and toggles switching `.blackHole(active, switches: true)` active/dormant state.
+    public mutating func advanceTurnToggles() {
+        for (coord, kind) in cells {
+            switch kind {
+            case let .chameleon(a, b):
+                cells[coord] = .chameleon(b, a)
+            case let .ghost(c, solid):
+                cells[coord] = .ghost(color: c, solid: !solid)
+            case let .blackHole(active, switches) where switches:
+                cells[coord] = .blackHole(active: !active, switches: true)
+            default:
+                break
+            }
+        }
     }
 
     /// Returns all occupied coordinates in `coord.row` (cleared when a `.lightning` bubble discharges).
@@ -354,12 +460,12 @@ public struct HexGrid: Equatable, Sendable, Codable {
         }
     }
 
-    /// Returns all occupied coordinates not connected to logical row `0` (the ceiling).
+    /// Returns all occupied coordinates not connected to logical row `0` (the ceiling) OR a `.cloud` anchor.
     public func floatingCoords() -> Set<HexCoord> {
         var anchored = Set<HexCoord>()
         var queue: [HexCoord] = []
 
-        for coord in cells.keys where coord.row == 0 {
+        for (coord, kind) in cells where coord.row == 0 || kind == .cloud {
             anchored.insert(coord)
             queue.append(coord)
         }
