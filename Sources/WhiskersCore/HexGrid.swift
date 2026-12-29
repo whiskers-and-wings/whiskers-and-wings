@@ -420,6 +420,19 @@ public struct HexGrid: Equatable, Sendable, Codable {
         return cleared
     }
 
+    /// Selects the struck horizontal row for a launched Row Lightning booster: prefers the row above
+    /// `snapCoord` when the projectile impacted a bubble from below, otherwise `snapCoord.row`.
+    public func lightningTargetRow(forSnap snapCoord: HexCoord) -> Int {
+        let occupiedNeighbors = neighbors(of: snapCoord).filter { cells[$0] != nil }
+        if let above = occupiedNeighbors.filter({ $0.row == snapCoord.row - 1 }).sorted().first {
+            return above.row
+        }
+        if let same = occupiedNeighbors.filter({ $0.row == snapCoord.row }).sorted().first {
+            return same.row
+        }
+        return snapCoord.row
+    }
+
     /// Finds any `.lightning` cells adjacent to `coords`.
     public func adjacentLightningCoords(around coords: Set<HexCoord>) -> [HexCoord] {
         var found = Set<HexCoord>()

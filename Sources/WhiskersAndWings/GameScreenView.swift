@@ -120,6 +120,19 @@ struct GameScreenView: View {
                     .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .transaction { if reduceMotion { $0.animation = nil } }
+                } else if let boosterBanner = appState.boosterGrantBanner, !hasModal {
+                    VStack {
+                        Label(boosterBanner, systemImage: "gift.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(BubblePalette.highlightButtonFill(increaseContrast: increaseContrast), in: Capsule())
+                            .shadow(radius: 6)
+                            .padding(.top, 56)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
                 }
 
                 if appState.isPaused && appState.engine.status != .won && appState.engine.status != .lost {
@@ -286,6 +299,30 @@ struct GameScreenView: View {
                 return .handled
             }
             return .ignored
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "1")) { _ in
+            guard !hasModal else { return .ignored }
+            appState.equipTrayBooster(.bomb)
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "2")) { _ in
+            guard !hasModal else { return .ignored }
+            appState.equipTrayBooster(.rainbow)
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "3")) { _ in
+            guard !hasModal else { return .ignored }
+            appState.equipTrayBooster(.rowLightning)
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "4")) { _ in
+            guard !hasModal else { return .ignored }
+            if appState.engine.superBeamAvailable {
+                appState.equipSuperBeam()
+            } else {
+                appState.equipBeam()
+            }
+            return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "rR")) { _ in
             guard !hasModal else { return .ignored }
@@ -1055,13 +1092,26 @@ struct GameScreenView: View {
 
     private var lossOverlay: some View {
         let outOfShots = appState.engine.remainingShotBudget == 0 && !appState.engine.hasReachedDangerLine
+        let assistOffer: RetryAssistOffer? = {
+            guard appState.preferences.adaptiveAssistsEnabled,
+                  case let .puzzle(stageId) = appState.engine.mode else { return nil }
+            return appState.progress.retryAssist(forStage: stageId)
+        }()
         let bodyContent = VStack(spacing: 14) {
             AnimalPortraitView(animal: appState.activeCompanion, mood: .danger, size: 64)
             Text("Score \(appState.engine.score) · Popped \(appState.engine.poppedCount)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             VStack(spacing: 10) {
-                actionButton("Try Again", prominent: true) { appState.restartCurrentGame() }
+                if let offer = assistOffer {
+                    let bonusText = offer.freeBooster.map { " +\($0.displayName)" } ?? ""
+                    actionButton("Care Package (+\(offer.bonusShots) Shots\(bonusText))", prominent: true) {
+                        appState.applyRetryAssistAndRestart(offer)
+                    }
+                    actionButton("Try Again", prominent: false) { appState.restartCurrentGame() }
+                } else {
+                    actionButton("Try Again", prominent: true) { appState.restartCurrentGame() }
+                }
                 if case .endless = appState.engine.mode {
                     actionButton("New Endless Seed", prominent: false) { appState.rollNewEndlessSeed() }
                 } else if case .puzzle = appState.engine.mode {

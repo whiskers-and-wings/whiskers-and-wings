@@ -21,8 +21,131 @@ public enum BubbleColor: Int, CaseIterable, Codable, Hashable, Sendable {
 }
 
 public enum BoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
+    case bomb
+    case rainbow
+    case rowLightning
     case beam
     case superBeam
+}
+
+public enum TrayBoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
+    case bomb
+    case rainbow
+    case rowLightning
+    case beam
+
+    public var displayName: String {
+        switch self {
+        case .bomb: return "Bomb"
+        case .rainbow: return "Rainbow"
+        case .rowLightning: return "Lightning"
+        case .beam: return "Beam"
+        }
+    }
+
+    public var boosterKind: BoosterKind {
+        switch self {
+        case .bomb: return .bomb
+        case .rainbow: return .rainbow
+        case .rowLightning: return .rowLightning
+        case .beam: return .beam
+        }
+    }
+}
+
+public struct BoosterInventory: Equatable, Codable, Sendable {
+    public var bomb: Int
+    public var rainbow: Int
+    public var rowLightning: Int
+    public var beam: Int
+
+    public init(bomb: Int = 3, rainbow: Int = 3, rowLightning: Int = 3, beam: Int = 3) {
+        self.bomb = max(0, bomb)
+        self.rainbow = max(0, rainbow)
+        self.rowLightning = max(0, rowLightning)
+        self.beam = max(0, beam)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.bomb = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bomb)) ?? 3)
+        self.rainbow = max(0, (try? c.decodeIfPresent(Int.self, forKey: .rainbow)) ?? 3)
+        self.rowLightning = max(0, (try? c.decodeIfPresent(Int.self, forKey: .rowLightning)) ?? 3)
+        self.beam = max(0, (try? c.decodeIfPresent(Int.self, forKey: .beam)) ?? 3)
+    }
+
+    public func count(for kind: TrayBoosterKind) -> Int {
+        switch kind {
+        case .bomb: return bomb
+        case .rainbow: return rainbow
+        case .rowLightning: return rowLightning
+        case .beam: return beam
+        }
+    }
+
+    public mutating func add(_ count: Int, for kind: TrayBoosterKind) {
+        guard count > 0 else { return }
+        switch kind {
+        case .bomb: bomb += count
+        case .rainbow: rainbow += count
+        case .rowLightning: rowLightning += count
+        case .beam: beam += count
+        }
+    }
+
+    public mutating func consume(_ kind: TrayBoosterKind) -> Bool {
+        switch kind {
+        case .bomb:
+            guard bomb > 0 else { return false }
+            bomb -= 1
+            return true
+        case .rainbow:
+            guard rainbow > 0 else { return false }
+            rainbow -= 1
+            return true
+        case .rowLightning:
+            guard rowLightning > 0 else { return false }
+            rowLightning -= 1
+            return true
+        case .beam:
+            guard beam > 0 else { return false }
+            beam -= 1
+            return true
+        }
+    }
+}
+
+public enum BoosterGrantReason: String, Codable, Hashable, Sendable {
+    case threeStarClear
+    case dailyClear
+    case companionDiversity
+    case chapterMilestone
+    case retryAssist
+    case miniGameReward
+}
+
+public struct BoosterGrantEvent: Equatable, Hashable, Codable, Sendable {
+    public let kind: TrayBoosterKind
+    public let count: Int
+    public let reason: BoosterGrantReason
+
+    public init(kind: TrayBoosterKind, count: Int = 1, reason: BoosterGrantReason) {
+        self.kind = kind
+        self.count = max(1, count)
+        self.reason = reason
+    }
+}
+
+public struct RetryAssistOffer: Equatable, Hashable, Sendable {
+    public let stageId: Int
+    public let bonusShots: Int
+    public let freeBooster: TrayBoosterKind?
+
+    public init(stageId: Int, bonusShots: Int, freeBooster: TrayBoosterKind?) {
+        self.stageId = stageId
+        self.bonusShots = max(0, bonusShots)
+        self.freeBooster = freeBooster
+    }
 }
 
 public enum BubbleKind: Equatable, Hashable, Codable, Sendable {
@@ -368,6 +491,10 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
     public let cameraTopRow: Double
     public let shotsRemaining: Int?
     public let bonusShotsAwarded: Int
+    public let dropBombCharge: Int
+    public let popStreakCharge: Int
+    public let freeBombReady: Bool
+    public let freeBeamReady: Bool
 
     public init(
         mode: GameMode,
@@ -394,7 +521,11 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         equippedBooster: BoosterKind? = nil,
         cameraTopRow: Double = 0.0,
         shotsRemaining: Int? = nil,
-        bonusShotsAwarded: Int = 0
+        bonusShotsAwarded: Int = 0,
+        dropBombCharge: Int = 0,
+        popStreakCharge: Int = 0,
+        freeBombReady: Bool = false,
+        freeBeamReady: Bool = false
     ) {
         self.mode = mode
         self.endlessWorld = endlessWorld
@@ -421,6 +552,10 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.cameraTopRow = (cameraTopRow.isFinite && cameraTopRow >= 0.0) ? cameraTopRow : 0.0
         self.shotsRemaining = shotsRemaining.map { max(0, $0) }
         self.bonusShotsAwarded = max(0, bonusShotsAwarded)
+        self.dropBombCharge = max(0, dropBombCharge)
+        self.popStreakCharge = max(0, popStreakCharge)
+        self.freeBombReady = freeBombReady
+        self.freeBeamReady = freeBeamReady
     }
 
     public init(from decoder: Decoder) throws {
@@ -448,6 +583,10 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.superBeamAvailable = (try? c.decodeIfPresent(Bool.self, forKey: .superBeamAvailable)) ?? false
         self.equippedBooster = try? c.decodeIfPresent(BoosterKind.self, forKey: .equippedBooster)
         self.cameraTopRow = (try? c.decodeIfPresent(Double.self, forKey: .cameraTopRow)) ?? 0.0
+        self.dropBombCharge = max(0, (try? c.decodeIfPresent(Int.self, forKey: .dropBombCharge)) ?? 0)
+        self.popStreakCharge = max(0, (try? c.decodeIfPresent(Int.self, forKey: .popStreakCharge)) ?? 0)
+        self.freeBombReady = (try? c.decodeIfPresent(Bool.self, forKey: .freeBombReady)) ?? false
+        self.freeBeamReady = (try? c.decodeIfPresent(Bool.self, forKey: .freeBeamReady)) ?? false
         let decodedBonus = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bonusShotsAwarded)) ?? 0)
         self.bonusShotsAwarded = decodedBonus
         if let explicitRemaining = try? c.decodeIfPresent(Int.self, forKey: .shotsRemaining) {
@@ -546,10 +685,10 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         }
         switch decoded.equippedBooster {
         case .beam:
-            guard decoded.comboCharge >= chargeThreshold else { return nil }
+            guard decoded.comboCharge >= chargeThreshold || decoded.freeBeamReady else { return nil }
         case .superBeam:
             guard decoded.superBeamAvailable else { return nil }
-        case nil:
+        case .bomb, .rainbow, .rowLightning, nil:
             break
         }
         switch decoded.mode {
@@ -991,6 +1130,9 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     public var seenMechanicTips: Set<MechanicTip>
     public var stageWinStreak: Int
     public var bestWinStreak: Int
+    public var boosterInventory: BoosterInventory
+    public var consecutiveFailuresByStage: [Int: Int]
+    public var clearedCompanionIds: Set<String>
 
     public init(
         highestUnlockedStage: Int = 1,
@@ -1006,7 +1148,10 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         selectedCompanionId: String? = nil,
         seenMechanicTips: Set<MechanicTip> = [],
         stageWinStreak: Int = 0,
-        bestWinStreak: Int = 0
+        bestWinStreak: Int = 0,
+        boosterInventory: BoosterInventory = BoosterInventory(),
+        consecutiveFailuresByStage: [Int: Int] = [:],
+        clearedCompanionIds: Set<String> = []
     ) {
         self.highestUnlockedStage = max(1, min(30, highestUnlockedStage))
         self.stageRecords = stageRecords
@@ -1023,6 +1168,9 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         let clampedStreak = max(0, stageWinStreak)
         self.stageWinStreak = clampedStreak
         self.bestWinStreak = max(clampedStreak, max(0, bestWinStreak))
+        self.boosterInventory = boosterInventory
+        self.consecutiveFailuresByStage = consecutiveFailuresByStage.filter { $0.value > 0 }
+        self.clearedCompanionIds = clearedCompanionIds
     }
 
     private struct DynamicCodingKey: CodingKey {
@@ -1117,6 +1265,59 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         let rawWinStreak = max(0, (try? c.decodeIfPresent(Int.self, forKey: .stageWinStreak)) ?? 0)
         self.stageWinStreak = rawWinStreak
         self.bestWinStreak = max(rawWinStreak, max(0, (try? c.decodeIfPresent(Int.self, forKey: .bestWinStreak)) ?? 0))
+        self.boosterInventory = (try? c.decodeIfPresent(BoosterInventory.self, forKey: .boosterInventory)) ?? BoosterInventory()
+        if let failContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .consecutiveFailuresByStage) {
+            var decodedFails: [Int: Int] = [:]
+            for key in failContainer.allKeys {
+                if let stageId = Int(key.stringValue),
+                   let count = try? failContainer.decode(Int.self, forKey: key),
+                   count > 0 {
+                    decodedFails[stageId] = count
+                }
+            }
+            self.consecutiveFailuresByStage = decodedFails
+        } else {
+            let rawFails = (try? c.decodeIfPresent([Int: Int].self, forKey: .consecutiveFailuresByStage)) ?? [:]
+            self.consecutiveFailuresByStage = rawFails.filter { $0.value > 0 }
+        }
+        let rawClearedComps = Self.decodeLenientArray(String.self, from: c, forKey: .clearedCompanionIds)
+        self.clearedCompanionIds = Set(rawClearedComps)
+    }
+
+    @discardableResult
+    public mutating func consumeBooster(_ kind: TrayBoosterKind) -> Bool {
+        boosterInventory.consume(kind)
+    }
+
+    public mutating func grantBooster(_ kind: TrayBoosterKind, count: Int = 1) {
+        boosterInventory.add(count, for: kind)
+    }
+
+    public mutating func recordStageLoss(stageId: Int) {
+        stageWinStreak = 0
+        guard stageId >= 1 else { return }
+        consecutiveFailuresByStage[stageId, default: 0] += 1
+    }
+
+    public func retryAssist(forStage stageId: Int) -> RetryAssistOffer? {
+        guard stageId >= 1 else { return nil }
+        let fails = consecutiveFailuresByStage[stageId] ?? 0
+        if fails >= 4 {
+            return RetryAssistOffer(stageId: stageId, bonusShots: 5, freeBooster: .beam)
+        } else if fails >= 2 {
+            let booster: TrayBoosterKind = (fails % 2 == 0) ? .bomb : .rainbow
+            return RetryAssistOffer(stageId: stageId, bonusShots: 3, freeBooster: booster)
+        }
+        return nil
+    }
+
+    @discardableResult
+    public mutating func grantDiversityWinIfNew(companionId: String) -> BoosterGrantEvent? {
+        guard !clearedCompanionIds.contains(companionId) else { return nil }
+        clearedCompanionIds.insert(companionId)
+        let gift: TrayBoosterKind = (clearedCompanionIds.count % 2 == 1) ? .rainbow : .rowLightning
+        boosterInventory.add(1, for: gift)
+        return BoosterGrantEvent(kind: gift, count: 1, reason: .companionDiversity)
     }
 
     public mutating func markTipSeen(_ tip: MechanicTip) {
@@ -1208,6 +1409,7 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         if stageId >= highestUnlockedStage && stageId < 30 {
             highestUnlockedStage = stageId + 1
         }
+        consecutiveFailuresByStage.removeValue(forKey: stageId)
         stageWinStreak += 1
         bestWinStreak = max(bestWinStreak, stageWinStreak)
     }

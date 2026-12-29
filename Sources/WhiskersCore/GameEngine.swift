@@ -7,6 +7,10 @@ public struct GameEngine: Equatable, Sendable {
     public static let endlessSpecialProbability = 0.08
     public static let beamChargeThreshold = 18
     public static let fasterBeamChargeThreshold = 14
+    public static let dropBombThresholdDefault = 20
+    public static let fasterDropBombThreshold = 15
+    public static let beamStreakThresholdDefault = 7
+    public static let fasterBeamStreakThreshold = 5
     public static let superBeamStreakThreshold = 3
     public static let comboChargeThreshold = beamChargeThreshold
 
@@ -30,8 +34,14 @@ public struct GameEngine: Equatable, Sendable {
     public private(set) var score: Int
     public private(set) var comboCount: Int
     public private(set) var comboCharge: Int
+    public private(set) var dropBombCharge: Int
+    public private(set) var popStreakCharge: Int
+    public private(set) var freeBombReady: Bool
+    public private(set) var freeBeamReady: Bool
     public private(set) var superBeamAvailable: Bool
     public private(set) var equippedBooster: BoosterKind?
+    public private(set) var lastFiredTrayBooster: TrayBoosterKind?
+    public private(set) var lastFiredBoosterWasFree: Bool = false
     public private(set) var cameraTopRow: Double
     public private(set) var shotsFired: Int
     public private(set) var remainingShots: Int
@@ -54,12 +64,20 @@ public struct GameEngine: Equatable, Sendable {
         companionTrait == .fasterFireball ? Self.fasterBeamChargeThreshold : Self.beamChargeThreshold
     }
 
+    public var dropBombThreshold: Int {
+        companionTrait == .avalancheBonus ? Self.fasterDropBombThreshold : Self.dropBombThresholdDefault
+    }
+
+    public var beamStreakThreshold: Int {
+        companionTrait == .fasterFireball ? Self.fasterBeamStreakThreshold : Self.beamStreakThresholdDefault
+    }
+
     public var fireballChargeThreshold: Int {
         beamChargeThreshold
     }
 
     public var beamReady: Bool {
-        comboCharge >= beamChargeThreshold
+        comboCharge >= beamChargeThreshold || freeBeamReady
     }
 
     public var fireballReady: Bool {
@@ -208,8 +226,14 @@ public struct GameEngine: Equatable, Sendable {
         self.score = 0
         self.comboCount = 0
         self.comboCharge = 0
+        self.dropBombCharge = 0
+        self.popStreakCharge = 0
+        self.freeBombReady = false
+        self.freeBeamReady = false
         self.superBeamAvailable = superBeamAvailable
         self.equippedBooster = nil
+        self.lastFiredTrayBooster = nil
+        self.lastFiredBoosterWasFree = false
         if let lowest = initialGrid.lowestVisualRow(), lowest >= HexGrid.dangerRow {
             self.cameraTopRow = Double(max(0, lowest - HexGrid.targetBottomVisibleRow))
         } else {
@@ -258,8 +282,14 @@ public struct GameEngine: Equatable, Sendable {
         self.score = 0
         self.comboCount = 0
         self.comboCharge = 0
+        self.dropBombCharge = 0
+        self.popStreakCharge = 0
+        self.freeBombReady = false
+        self.freeBeamReady = false
         self.superBeamAvailable = superBeamAvailable
         self.equippedBooster = nil
+        self.lastFiredTrayBooster = nil
+        self.lastFiredBoosterWasFree = false
         self.cameraTopRow = 0.0
         self.shotsFired = 0
         self.bonusShotsAwarded = 0
@@ -327,7 +357,11 @@ public struct GameEngine: Equatable, Sendable {
             equippedBooster: equippedBooster,
             cameraTopRow: cameraTopRow,
             shotsRemaining: remainingShotBudget,
-            bonusShotsAwarded: bonusShotsAwarded
+            bonusShotsAwarded: bonusShotsAwarded,
+            dropBombCharge: dropBombCharge,
+            popStreakCharge: popStreakCharge,
+            freeBombReady: freeBombReady,
+            freeBeamReady: freeBeamReady
         )
     }
 
@@ -358,12 +392,20 @@ public struct GameEngine: Equatable, Sendable {
         let threshold = (snapshot.companionTrait == .fasterFireball) ? Self.fasterBeamChargeThreshold : Self.beamChargeThreshold
         let sanitizedCharge = max(0, min(threshold, snapshot.comboCharge))
         self.comboCharge = sanitizedCharge
+        self.dropBombCharge = snapshot.dropBombCharge
+        self.popStreakCharge = snapshot.popStreakCharge
+        self.freeBombReady = snapshot.freeBombReady
+        self.freeBeamReady = snapshot.freeBeamReady
         self.superBeamAvailable = snapshot.superBeamAvailable
+        self.lastFiredTrayBooster = nil
+        self.lastFiredBoosterWasFree = false
         switch snapshot.equippedBooster {
-        case .beam where sanitizedCharge >= threshold:
+        case .beam where sanitizedCharge >= threshold || snapshot.freeBeamReady:
             self.equippedBooster = .beam
         case .superBeam where snapshot.superBeamAvailable:
             self.equippedBooster = .superBeam
+        case .bomb, .rainbow, .rowLightning:
+            self.equippedBooster = snapshot.equippedBooster
         default:
             self.equippedBooster = nil
         }
@@ -396,28 +438,82 @@ public struct GameEngine: Equatable, Sendable {
         comboCharge = max(0, min(beamChargeThreshold, value))
     }
 
+    internal mutating func debugSetDropBombCharge(_ value: Int) {
+        dropBombCharge = max(0, min(dropBombThreshold, value))
+        freeBombReady = dropBombCharge >= dropBombThreshold
+    }
+
+    internal mutating func debugSetPopStreakCharge(_ value: Int) {
+        popStreakCharge = max(0, min(beamStreakThreshold, value))
+        freeBeamReady = popStreakCharge >= beamStreakThreshold
+    }
+
+    public mutating func grantBonusShots(_ count: Int) {
+        guard count > 0 else { return }
+        switch mode {
+        case .puzzle, .daily:
+            bonusShotsAwarded += count
+            remainingShots += count
+        case .endless:
+            break
+        }
+    }
+
     public mutating func setAimAngle(_ radians: Double) {
         aimAngleRadians = Ballistics.clampAngle(radians: radians)
     }
 
     public func aimGuide() -> AimGuide {
         if let booster = equippedBooster {
-            let hitRadius = (booster == .superBeam) ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius
-            let trace = Ballistics.computeBeamTrace(
-                grid: grid,
-                origin: worldLauncherOrigin,
-                angleRadians: aimAngleRadians,
-                hitRadius: hitRadius,
-                cameraTopRow: cameraTopRow
-            )
-            return AimGuide(
-                points: [worldLauncherOrigin, trace.endpoint],
-                bounced: false,
-                predictedSnapCoord: nil,
-                predictedMatchCoords: [],
-                predictedBeamCoords: Set(trace.hitCoords),
-                beamEndpoint: trace.endpoint
-            )
+            switch booster {
+            case .beam, .superBeam:
+                let hitRadius = (booster == .superBeam) ? Ballistics.superBeamHitRadius : Ballistics.beamHitRadius
+                let trace = Ballistics.computeBeamTrace(
+                    grid: grid,
+                    origin: worldLauncherOrigin,
+                    angleRadians: aimAngleRadians,
+                    hitRadius: hitRadius,
+                    cameraTopRow: cameraTopRow
+                )
+                return AimGuide(
+                    points: [worldLauncherOrigin, trace.endpoint],
+                    bounced: false,
+                    predictedSnapCoord: nil,
+                    predictedMatchCoords: [],
+                    predictedBeamCoords: Set(trace.hitCoords),
+                    beamEndpoint: trace.endpoint
+                )
+            case .bomb:
+                return Ballistics.computeAimGuide(
+                    grid: grid,
+                    origin: worldLauncherOrigin,
+                    angleRadians: aimAngleRadians,
+                    maxBounces: 2,
+                    piercing: false,
+                    bubbleKind: .bomb,
+                    cameraTopRow: cameraTopRow
+                )
+            case .rainbow:
+                return Ballistics.computeAimGuide(
+                    grid: grid,
+                    origin: worldLauncherOrigin,
+                    angleRadians: aimAngleRadians,
+                    maxBounces: 2,
+                    piercing: false,
+                    bubbleKind: .rainbow,
+                    cameraTopRow: cameraTopRow
+                )
+            case .rowLightning:
+                return Ballistics.computeAimGuide(
+                    grid: grid,
+                    origin: worldLauncherOrigin,
+                    angleRadians: aimAngleRadians,
+                    maxBounces: 2,
+                    piercing: false,
+                    bubbleKind: .lightning,
+                    cameraTopRow: cameraTopRow
+                )
+            }
         }
         return Ballistics.computeAimGuide(
             grid: grid,
@@ -452,6 +548,15 @@ public struct GameEngine: Equatable, Sendable {
     }
 
     @discardableResult
+    public mutating func equipTrayBooster(_ kind: TrayBoosterKind) -> Bool {
+        guard status == .ready else { return false }
+        let target = kind.boosterKind
+        guard equippedBooster != target else { return false }
+        equippedBooster = target
+        return true
+    }
+
+    @discardableResult
     public mutating func cancelBooster() -> Bool {
         guard status == .ready, equippedBooster != nil else { return false }
         equippedBooster = nil
@@ -467,15 +572,58 @@ public struct GameEngine: Equatable, Sendable {
     @discardableResult
     public mutating func fire() -> Bool {
         guard status == .ready else { return false }
+        lastFiredTrayBooster = nil
+        lastFiredBoosterWasFree = false
         if let booster = equippedBooster {
-            if booster == .beam {
-                comboCharge = 0
-            } else {
-                superBeamAvailable = false
-            }
             equippedBooster = nil
-            activeBeamShot = ActiveBeamShot(kind: booster, angleRadians: aimAngleRadians)
-            activeProjectile = nil
+            switch booster {
+            case .beam:
+                if freeBeamReady {
+                    freeBeamReady = false
+                    popStreakCharge = 0
+                    lastFiredBoosterWasFree = true
+                } else if comboCharge >= beamChargeThreshold {
+                    comboCharge = 0
+                    lastFiredBoosterWasFree = true
+                } else {
+                    lastFiredTrayBooster = .beam
+                    lastFiredBoosterWasFree = false
+                }
+                activeBeamShot = ActiveBeamShot(kind: .beam, angleRadians: aimAngleRadians)
+                activeProjectile = nil
+            case .superBeam:
+                superBeamAvailable = false
+                lastFiredBoosterWasFree = true
+                activeBeamShot = ActiveBeamShot(kind: .superBeam, angleRadians: aimAngleRadians)
+                activeProjectile = nil
+            case .bomb:
+                if freeBombReady {
+                    freeBombReady = false
+                    dropBombCharge = 0
+                    lastFiredBoosterWasFree = true
+                } else {
+                    lastFiredTrayBooster = .bomb
+                }
+                activeProjectile = ActiveProjectile(
+                    position: worldLauncherOrigin,
+                    velocity: Ballistics.velocity(forAngleRadians: aimAngleRadians),
+                    kind: .bomb
+                )
+            case .rainbow:
+                lastFiredTrayBooster = .rainbow
+                activeProjectile = ActiveProjectile(
+                    position: worldLauncherOrigin,
+                    velocity: Ballistics.velocity(forAngleRadians: aimAngleRadians),
+                    kind: .rainbow
+                )
+            case .rowLightning:
+                lastFiredTrayBooster = .rowLightning
+                activeProjectile = ActiveProjectile(
+                    position: worldLauncherOrigin,
+                    velocity: Ballistics.velocity(forAngleRadians: aimAngleRadians),
+                    kind: .lightning
+                )
+            }
             status = .firing
             shotsFired += 1
             switch mode {
@@ -817,6 +965,14 @@ public struct GameEngine: Equatable, Sendable {
             bombDetonated = true
             visitedBombs.insert(snapCoord)
             bombQueue.append(snapCoord)
+        } else if projectile.kind == .lightning {
+            let targetRow = grid.lightningTargetRow(forSnap: snapCoord)
+            if targetRow != snapCoord.row {
+                grid.remove(at: snapCoord)
+            }
+            let targetAnchor = HexCoord(row: targetRow, col: 0)
+            visitedLightning.insert(targetAnchor)
+            lightningQueue.append(targetAnchor)
         } else {
             let matched = grid.matchingCluster(from: snapCoord).sorted()
             if !matched.isEmpty {
@@ -1077,6 +1233,20 @@ public struct GameEngine: Equatable, Sendable {
             if clearedBubbles > 0 {
                 comboCharge = min(beamChargeThreshold, comboCharge + clearedBubbles)
             }
+            if !droppedPlacements.isEmpty {
+                dropBombCharge = min(dropBombThreshold, dropBombCharge + droppedPlacements.count)
+                if dropBombCharge >= dropBombThreshold {
+                    freeBombReady = true
+                }
+            }
+            if didPop {
+                popStreakCharge = min(beamStreakThreshold, popStreakCharge + 1)
+                if popStreakCharge >= beamStreakThreshold {
+                    freeBeamReady = true
+                }
+            } else if !freeBeamReady {
+                popStreakCharge = 0
+            }
         }
 
         let multiplier = Self.comboMultiplier(forCombo: max(1, comboCount))
@@ -1231,7 +1401,7 @@ public struct GameEngine: Equatable, Sendable {
         }
 
         if status == .ready {
-            if beamKindFired != nil {
+            if beamKindFired != nil || lastFiredTrayBooster != nil || lastFiredBoosterWasFree {
                 validateQueueColors()
             } else {
                 advanceQueue()

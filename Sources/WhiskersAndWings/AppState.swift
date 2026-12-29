@@ -232,6 +232,7 @@ public final class AppState: ObservableObject {
     @Published public var todayKey: String = DailyChallenge.todayDateKey()
     @Published public var pendingRunStart: PendingRunStart?
     @Published public var lastAccessibilityAnnouncement: String = ""
+    @Published public var boosterGrantBanner: String? = nil
 
     var popBursts: [PopBurstEffect] = []
     var snapRipples: [SnapRippleEffect] = []
@@ -301,6 +302,7 @@ public final class AppState: ObservableObject {
     private var effectRng = DeterministicRNG(seed: 0xEFEC_7001)
     private var companionMoodTimer: Double = 0
     private var unlockToastTimer: Double = 0
+    private var boosterGrantTimer: Double = 0
     private var burstCoordsDuringFlight: Set<HexCoord> = []
     private var activeShotWasFireball: Bool = false
     private var aimGuideCache: AimGuideCache?
@@ -312,6 +314,7 @@ public final class AppState: ObservableObject {
             || beamReadyPulseRemaining > 0
             || companionMoodTimer > 0
             || unlockToastTimer > 0
+            || boosterGrantTimer > 0
             || swapAnimElapsed >= 0
             || reloadAnimElapsed >= 0
             || launcherRecoilElapsed >= 0
@@ -832,13 +835,60 @@ public final class AppState: ObservableObject {
         syncSimulationEffectFlags()
     }
 
-    public func equipBeam() {
-        guard !isPaused else { return }
-        if engine.equipBeam() {
+    public func equipTrayBooster(_ kind: TrayBoosterKind) {
+        guard !isPaused, engine.status == .ready else { return }
+        if engine.equippedBooster == kind.boosterKind {
+            cancelBooster()
+            return
+        }
+        let hasFree: Bool
+        switch kind {
+        case .bomb: hasFree = engine.freeBombReady
+        case .beam: hasFree = engine.beamReady
+        case .rainbow, .rowLightning: hasFree = false
+        }
+        guard hasFree || progress.boosterInventory.count(for: kind) > 0 else {
+            announce("No \(kind.displayName) boosters left.")
+            return
+        }
+        if engine.equipTrayBooster(kind) {
             aimGuideCache = nil
             emitSound(.swap)
-            setTransientCompanionMood(.celebrate, duration: 0.9)
-            announce("Column Beam equipped! Aim straight through the stack, or tap Cancel.")
+            setTransientCompanionMood(.celebrate, duration: 0.75)
+            announce("\(kind.displayName) equipped. Aim to fire, or cancel.")
+        }
+    }
+
+    public func applyRetryAssistAndRestart(_ offer: RetryAssistOffer) {
+        guard preferences.adaptiveAssistsEnabled else {
+            restartCurrentGame()
+            return
+        }
+        startPuzzle(stageId: offer.stageId)
+        if offer.bonusShots > 0 {
+            engine.grantBonusShots(offer.bonusShots)
+        }
+        if let free = offer.freeBooster {
+            progress.grantBooster(free, count: 1)
+            saveProgress()
+            _ = engine.equipTrayBooster(free)
+        }
+        boosterGrantBanner = "Companion Care Package: +\(offer.bonusShots) shots\(offer.freeBooster.map { " & free \($0.displayName)" } ?? "")!"
+        boosterGrantTimer = 3.8
+        announce(boosterGrantBanner!)
+    }
+
+    public func equipBeam() {
+        guard !isPaused else { return }
+        if engine.beamReady {
+            if engine.equipBeam() {
+                aimGuideCache = nil
+                emitSound(.swap)
+                setTransientCompanionMood(.celebrate, duration: 0.9)
+                announce("Column Beam equipped! Aim straight through the stack, or tap Cancel.")
+            }
+        } else {
+            equipTrayBooster(.beam)
         }
     }
 
@@ -957,6 +1007,10 @@ public final class AppState: ObservableObject {
         let equippedBooster = engine.equippedBooster
         let isFireball = (equippedBooster == nil && engine.currentBubble == .fireball)
         if engine.fire() {
+            if let tray = engine.lastFiredTrayBooster, !engine.lastFiredBoosterWasFree {
+                _ = progress.consumeBooster(tray)
+                saveProgress()
+            }
             lastFrameDate = nil
             aimGuideCache = nil
             activeShotWasFireball = isFireball
@@ -1185,6 +1239,13 @@ public final class AppState: ObservableObject {
                         unlockToastAnimal = nil
                     }
                 }
+            }
+        }
+
+        if boosterGrantTimer > 0 {
+            boosterGrantTimer = max(0, boosterGrantTimer - dt)
+            if boosterGrantTimer == 0 {
+                boosterGrantBanner = nil
             }
         }
 
@@ -1707,17 +1768,43 @@ public final class AppState: ObservableObject {
         switch resolution.statusAfterShot {
         case .won:
             clearSavedRunSnapshot()
+            var grantNotes: [String] = []
             switch engine.mode {
             case let .puzzle(stageId):
-                progress.recordStageWin(stageId: stageId, score: engine.score, stars: engine.starsForCurrentPuzzle())
+                let prevStars = progress.stageRecords[stageId]?.stars ?? 0
+                let earnedStars = engine.starsForCurrentPuzzle()
+                progress.recordStageWin(stageId: stageId, score: engine.score, stars: earnedStars)
+                if earnedStars >= 3 && prevStars < 3 {
+                    let rotating = TrayBoosterKind.allCases[stageId % TrayBoosterKind.allCases.count]
+                    progress.grantBooster(rotating, count: 1)
+                    grantNotes.append("+1 \(rotating.displayName) (3★)")
+                }
+                if stageId > 30 && stageId % 5 == 0 {
+                    progress.grantBooster(.bomb, count: 1)
+                    progress.grantBooster(.beam, count: 1)
+                    grantNotes.append("Chapter Bonus: +1 Bomb, +1 Beam")
+                }
+                if let diversity = progress.grantDiversityWinIfNew(companionId: activeCompanion.id) {
+                    grantNotes.append("+1 \(diversity.kind.displayName) (\(activeCompanion.name) Gift)")
+                }
                 saveProgress()
                 lastUnlockedFact = AnimalFactCatalog.fact(forStageId: stageId)
             case let .daily(dateKey, _):
+                let firstToday = (progress.dailyBestScores[dateKey] == nil)
                 progress.recordDailyWin(dateKey: dateKey, score: engine.score)
+                if firstToday {
+                    progress.grantBooster(.rainbow, count: 1)
+                    progress.grantBooster(.bomb, count: 1)
+                    grantNotes.append("Daily Reward: +1 Rainbow, +1 Bomb")
+                }
                 saveProgress()
                 lastUnlockedFact = AnimalFactCatalog.dailyFact(forDateKey: dateKey)
             case .endless:
                 break
+            }
+            if !grantNotes.isEmpty {
+                boosterGrantBanner = grantNotes.joined(separator: " · ")
+                boosterGrantTimer = 4.5
             }
             companionMoodTimer = 0
             if companionMood != .victory {
@@ -1769,7 +1856,10 @@ public final class AppState: ObservableObject {
         case .lost:
             clearSavedRunSnapshot()
             switch engine.mode {
-            case .puzzle, .daily:
+            case let .puzzle(stageId):
+                progress.recordStageLoss(stageId: stageId)
+                saveProgress()
+            case .daily:
                 progress.recordLevelLoss()
                 saveProgress()
             case let .endless(seed):

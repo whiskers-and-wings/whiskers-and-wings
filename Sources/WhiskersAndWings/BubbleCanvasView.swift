@@ -166,24 +166,13 @@ struct BubbleCanvasView: View {
                 }
 
                 // Hoisted outside TimelineView so interactive SwiftUI controls don't rebuild at 60Hz (#8)
-                // Companion stays perched beside the launcher; Beam meter, Super Beam, Cancel, and Swap have >=48pt separation.
+                // Companion perched beside the launcher; unified 4-slot Booster Dock lives below the board.
                 companionOverlay(layout: layout)
+                swapOverlay(layout: layout)
 
                 if appState.engine.status == .ready || appState.engine.status == .firing {
-                    beamOverlay(layout: layout)
+                    boosterDockOverlay(layout: layout)
                 }
-
-                if appState.engine.superBeamAvailable && appState.engine.status == .ready {
-                    superBeamOverlay(layout: layout)
-                        .transition(.scale(scale: 0.78).combined(with: .opacity))
-                }
-
-                if appState.engine.equippedBooster != nil && appState.engine.status == .ready {
-                    cancelBoosterOverlay(layout: layout)
-                        .transition(.scale(scale: 0.85).combined(with: .opacity))
-                }
-
-                swapOverlay(layout: layout)
             }
             .onAppear {
                 appState.reduceMotionEnabled = reduceMotion
@@ -307,12 +296,196 @@ struct BubbleCanvasView: View {
     }
 
     func resolvedBoardLayout(containerSize: CGSize) -> BoardLayout {
-        let probeLayout = BoardLayout(containerSize: containerSize)
-        let reserveBottomBar = appState.engine.superBeamAvailable
-            && needsStackedSuperBeam(layout: probeLayout)
-        return reserveBottomBar
-            ? BoardLayout(containerSize: containerSize, bottomReserve: 52)
-            : probeLayout
+        BoardLayout(containerSize: containerSize, bottomReserve: 64)
+    }
+
+    private func boosterDockOverlay(layout: BoardLayout) -> some View {
+        let engine = appState.engine
+        let armed = engine.equippedBooster
+        let dockY = layout.boardRect.maxY + layout.bottomReserve * 0.5
+        let dockWidth = min(layout.boardRect.width, 390)
+
+        return ZStack {
+            if let equipped = armed, engine.status == .ready {
+                let isSuper = equipped == .superBeam
+                let ringColor: Color = {
+                    switch equipped {
+                    case .superBeam: return BubblePalette.superBeamGold
+                    case .bomb: return Color.orange
+                    case .rainbow: return Color.purple
+                    case .rowLightning: return Color.cyan
+                    case .beam: return BubblePalette.beamCyan
+                    }
+                }()
+                Button {
+                    appState.cancelBooster()
+                } label: {
+                    Label("Cancel \(isSuper ? "Super Beam" : equipped.rawValue.capitalized)", systemImage: "xmark.circle.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .frame(minWidth: 120, minHeight: 44)
+                        .background(Color.black.opacity(colorScheme == .dark ? 0.90 : 0.86), in: Capsule())
+                        .overlay(Capsule().stroke(ringColor, lineWidth: increaseContrast ? 2.4 : 1.8))
+                        .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel \(isSuper ? "Super Beam" : equipped.rawValue)")
+                .accessibilityHint("Unequips booster without spending inventory or charge")
+                .transition(.scale(scale: 0.88).combined(with: .opacity))
+            } else {
+                HStack(spacing: 8) {
+                    dockSlotButton(
+                        kind: .bomb,
+                        icon: "flame.fill",
+                        tint: Color.orange,
+                        chargeFraction: Double(engine.dropBombCharge) / Double(max(1, engine.dropBombThreshold)),
+                        freeReady: engine.freeBombReady,
+                        count: appState.progress.boosterInventory.bomb,
+                        comboBadge: nil,
+                        isSuper: false
+                    )
+                    dockSlotButton(
+                        kind: .rainbow,
+                        icon: "rainbow",
+                        tint: Color.purple,
+                        chargeFraction: 0,
+                        freeReady: false,
+                        count: appState.progress.boosterInventory.rainbow,
+                        comboBadge: nil,
+                        isSuper: false
+                    )
+                    dockSlotButton(
+                        kind: .rowLightning,
+                        icon: "bolt.horizontal.fill",
+                        tint: Color.cyan,
+                        chargeFraction: 0,
+                        freeReady: false,
+                        count: appState.progress.boosterInventory.rowLightning,
+                        comboBadge: nil,
+                        isSuper: false
+                    )
+                    dockSlotButton(
+                        kind: .beam,
+                        icon: engine.superBeamAvailable ? "sparkles" : "arrow.up.circle.fill",
+                        tint: engine.superBeamAvailable ? BubblePalette.superBeamGold : BubblePalette.beamCyan,
+                        chargeFraction: max(
+                            Double(engine.popStreakCharge) / Double(max(1, engine.beamStreakThreshold)),
+                            Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold))
+                        ),
+                        freeReady: engine.beamReady || engine.superBeamAvailable,
+                        count: appState.progress.boosterInventory.beam,
+                        comboBadge: engine.popStreakCharge >= 2 ? "x\(engine.popStreakCharge)" : nil,
+                        isSuper: engine.superBeamAvailable
+                    )
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(width: dockWidth)
+                .background(
+                    (colorScheme == .dark ? Color(red: 0.10, green: 0.13, blue: 0.13) : Color(red: 0.96, green: 0.93, blue: 0.87)).opacity(0.95),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12), lineWidth: 1.2)
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(height: 56)
+        .position(x: layout.boardRect.midX, y: dockY)
+    }
+
+    private func dockSlotButton(
+        kind: TrayBoosterKind,
+        icon: String,
+        tint: Color,
+        chargeFraction: Double,
+        freeReady: Bool,
+        count: Int,
+        comboBadge: String?,
+        isSuper: Bool
+    ) -> some View {
+        let clampedCharge = min(1.0, max(0.0, chargeFraction))
+        let available = freeReady || count > 0
+        let dark = colorScheme == .dark
+
+        return Button {
+            if isSuper {
+                appState.equipSuperBeam()
+            } else {
+                appState.equipTrayBooster(kind)
+            }
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                    .overlay(alignment: .bottom) {
+                        if clampedCharge > 0 {
+                            GeometryReader { g in
+                                Rectangle()
+                                    .fill(tint.opacity(freeReady ? 0.42 : 0.28))
+                                    .frame(height: g.size.height * CGFloat(clampedCharge))
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(
+                                freeReady ? tint : (dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)),
+                                lineWidth: freeReady ? 2.2 : 1.0
+                            )
+                    )
+                    .overlay {
+                        VStack(spacing: 1) {
+                            Image(systemName: icon)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(available ? tint : .secondary)
+                            Text(isSuper ? "Super" : kind.displayName)
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .foregroundStyle(available ? .primary : .secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                    }
+
+                if freeReady {
+                    Text(isSuper ? "★" : "FREE")
+                        .font(.system(size: 7.5, weight: .black, design: .rounded))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(tint, in: Capsule())
+                        .offset(x: 4, y: -4)
+                } else {
+                    Text("\(count)")
+                        .font(.system(size: 9, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(count > 0 ? .white : .secondary)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(count > 0 ? tint.opacity(0.92) : Color.gray.opacity(0.45), in: Circle())
+                        .offset(x: 3, y: -3)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let comboBadge {
+                    Text(comboBadge)
+                        .font(.system(size: 8.5, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.green.opacity(0.88), in: Capsule())
+                        .offset(x: -3, y: -6)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 46)
+            .opacity(available ? 1.0 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!available || appState.engine.status != .ready)
+        .accessibilityLabel("\(isSuper ? "Super Beam" : kind.displayName) booster, \(freeReady ? "free charge ready" : "\(count) remaining")")
     }
 
     private func needsStackedSuperBeam(layout: BoardLayout) -> Bool {
@@ -1418,7 +1591,7 @@ struct BubbleCanvasView: View {
     ) {
         guard guide.points.count >= 2 else { return }
 
-        if let booster = engine.equippedBooster {
+        if let booster = engine.equippedBooster, booster == .beam || booster == .superBeam {
             let originPt = layout.toScreenPoint(guide.points[0], cameraTopRow: cameraTopRow)
             let endPt = layout.toScreenPoint(guide.beamEndpoint ?? guide.points[1], cameraTopRow: cameraTopRow)
             let isSuper = (booster == .superBeam)
@@ -1461,7 +1634,15 @@ struct BubbleCanvasView: View {
             return
         }
 
-        let tint = BubblePalette.accentColor(for: engine.currentBubble)
+        let activeKind: BubbleKind = {
+            switch engine.equippedBooster {
+            case .bomb: return .bomb
+            case .rainbow: return .rainbow
+            case .rowLightning: return .lightning
+            default: return engine.currentBubble
+            }
+        }()
+        let tint = BubblePalette.accentColor(for: activeKind)
         let dotSpacing: CGFloat = max(8, layout.scale * 0.68)
         let marchOffset: CGFloat = reduceMotion ? 0 : CGFloat((time * 42.0).truncatingRemainder(dividingBy: Double(dotSpacing)))
         var traveled: CGFloat = -marchOffset
@@ -1498,10 +1679,39 @@ struct BubbleCanvasView: View {
             }
         }
 
-        // Predicted landing hex ghost cell (hidden if above the current scrolled viewport top)
+        // Predicted landing hex ghost cell + 2-ring Bomb lattice or Row Lightning band
         if let snapCoord = guide.predictedSnapCoord,
            engine.grid.isRowVisible(snapCoord.row, cameraTopRow: cameraTopRow) {
             let snapPt = layout.toScreenPoint(engine.grid.center(for: snapCoord), cameraTopRow: cameraTopRow)
+            if engine.equippedBooster == .bomb || engine.currentBubble == .bomb {
+                // Exact 2-ring hex lattice outline (Bubble Pop! Bomb parity)
+                var ringVisited: Set<HexCoord> = [snapCoord]
+                var frontier: [(HexCoord, Int)] = [(snapCoord, 0)]
+                while let (cur, depth) = frontier.first {
+                    frontier.removeFirst()
+                    let cPt = layout.toScreenPoint(engine.grid.center(for: cur), cameraTopRow: cameraTopRow)
+                    let hexR = screenRadius * 1.02
+                    context.stroke(
+                        Path(ellipseIn: CGRect(x: cPt.x - hexR, y: cPt.y - hexR, width: hexR * 2, height: hexR * 2)),
+                        with: .color(Color.white.opacity(depth == 0 ? 0.92 : 0.62)),
+                        lineWidth: depth == 0 ? 2.2 : 1.4
+                    )
+                    if depth < 2 {
+                        for n in engine.grid.neighbors(of: cur) where ringVisited.insert(n).inserted {
+                            frontier.append((n, depth + 1))
+                        }
+                    }
+                }
+            } else if engine.equippedBooster == .rowLightning || engine.currentBubble == .lightning {
+                let rowBandRect = CGRect(
+                    x: layout.boardRect.minX,
+                    y: snapPt.y - screenRadius * 1.05,
+                    width: layout.boardRect.width,
+                    height: screenRadius * 2.10
+                )
+                context.fill(Path(rowBandRect), with: .color(Color.cyan.opacity(0.22)))
+                context.stroke(Path(rowBandRect), with: .color(Color.white.opacity(0.75)), lineWidth: 1.6)
+            }
             let willMatch = !guide.predictedMatchCoords.isEmpty
             let pulse = reduceMotion ? 1.0 : (0.94 + 0.06 * sin(time * 7.0))
             let ghostR = screenRadius * 0.94 * CGFloat(willMatch ? pulse : 1.0)
@@ -1537,6 +1747,9 @@ struct BubbleCanvasView: View {
             switch equippedBooster {
             case .beam: return BubblePalette.beamCyan
             case .superBeam: return BubblePalette.superBeamGold
+            case .bomb: return Color.orange
+            case .rainbow: return Color.purple
+            case .rowLightning: return Color.cyan
             case nil: return nil
             }
         }()
@@ -1671,9 +1884,17 @@ struct BubbleCanvasView: View {
                 )
                 let activeScale = CGFloat(0.76 + 0.24 * reloadEase)
 
+                let activeBubbleKind: BubbleKind = {
+                    switch equippedBooster {
+                    case .bomb: return .bomb
+                    case .rainbow: return .rainbow
+                    case .rowLightning: return .lightning
+                    default: return engine.currentBubble
+                    }
+                }()
                 BubblePalette.drawBubble(
                     in: &context,
-                    kind: engine.currentBubble,
+                    kind: activeBubbleKind,
                     center: activePos,
                     radius: screenRadius * activeScale,
                     symbolMode: effectiveSymbolMode,

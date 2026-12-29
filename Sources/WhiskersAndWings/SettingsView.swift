@@ -123,6 +123,17 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Divider()
+                        Toggle("Adaptive Assists", isOn: $appState.preferences.adaptiveAssistsEnabled)
+                            .toggleStyle(.switch)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .onChange(of: appState.preferences.adaptiveAssistsEnabled) { _, _ in
+                                appState.savePreferences()
+                            }
+                        Text("Offers an optional Companion Care Package (+3 to +5 shots & a free booster) after repeated losses on a tough stage.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Divider()
                         Toggle("Unlock All Stages", isOn: $appState.preferences.unlockAllStages)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)

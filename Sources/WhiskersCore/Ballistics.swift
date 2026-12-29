@@ -249,6 +249,7 @@ public enum Ballistics {
             let snapCoord = grid.nearestEmptyCoord(to: terminal, minRow: 0)
             var matched = Set<HexCoord>()
             var blastCoords = Set<HexCoord>()
+            var rowCoords = Set<HexCoord>()
             if let snapCoord {
                 var previewGrid = grid
                 previewGrid.set(kind, at: snapCoord)
@@ -256,6 +257,11 @@ public enum Ballistics {
                     let ring2 = previewGrid.bombBlastCoords(around: snapCoord, radius: 2).subtracting([snapCoord])
                     matched = ring2
                     blastCoords = ring2
+                } else if kind == .lightning {
+                    let targetRow = previewGrid.lightningTargetRow(forSnap: snapCoord)
+                    let row = previewGrid.lightningRowCoords(for: HexCoord(row: targetRow, col: 0))
+                    rowCoords = row
+                    matched = row.subtracting([snapCoord])
                 } else {
                     let cluster = previewGrid.matchingCluster(from: snapCoord)
                     if !cluster.isEmpty {
@@ -268,7 +274,8 @@ public enum Ballistics {
                 bounced: bounces > 0,
                 predictedSnapCoord: snapCoord,
                 predictedMatchCoords: matched,
-                predictedBlastCoords: blastCoords
+                predictedBlastCoords: blastCoords,
+                predictedRowCoords: rowCoords
             )
         }
 
