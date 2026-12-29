@@ -943,12 +943,12 @@ struct BubbleCanvasView: View {
                 )
             }
 
-            // Build quick lookup for 1-ring hex neighbor snap ripples
+            // Build quick lookup for 2-ring damped hex neighbor snap ripples
             var rippleOffsets: [HexCoord: CGPoint] = [:]
             if !reduceMotion && !appState.snapRipples.isEmpty {
-                for ripple in appState.snapRipples {
+                for ripple in appState.snapRipples where ripple.delay <= 0 {
                     let p = ripple.age / ripple.duration
-                    let amp = CGFloat(sin(p * .pi) * (1.0 - p)) * screenRadius * 0.24
+                    let amp = CGFloat(sin(p * .pi) * (1.0 - p) * ripple.amplitudeScale) * screenRadius * 0.24
                     let prev = rippleOffsets[ripple.coord] ?? .zero
                     rippleOffsets[ripple.coord] = CGPoint(
                         x: prev.x + CGFloat(ripple.dx) * amp,
@@ -1093,10 +1093,18 @@ struct BubbleCanvasView: View {
             }
 
             for beam in appState.columnBeams {
+                // Empirical sweep-in (0.10s) -> bright core hold (0.25s) -> smooth taper fade (0.55s)
+                let sweepFrac = min(1.0, beam.age / 0.10)
+                let fade: Double = beam.age < 0.35
+                    ? 1.0
+                    : max(0.0, 1.0 - ((beam.age - 0.35) / max(0.05, beam.duration - 0.35)))
                 let p = min(1.0, beam.age / beam.duration)
-                let fade = max(0.0, 1.0 - p)
                 let originPt = layout.toScreenPoint(beam.origin)
-                let endPt = layout.toScreenPoint(beam.endpoint)
+                let fullEndPt = layout.toScreenPoint(beam.endpoint)
+                let endPt = CGPoint(
+                    x: originPt.x + (fullEndPt.x - originPt.x) * CGFloat(sweepFrac),
+                    y: originPt.y + (fullEndPt.y - originPt.y) * CGFloat(sweepFrac)
+                )
                 let isSuper = (beam.kind == .superBeam)
                 let primary = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
                 let secondary = isSuper ? BubblePalette.beamCyan : Color.white
@@ -1133,6 +1141,76 @@ struct BubbleCanvasView: View {
                         )
                     }
                 }
+            }
+
+            // 7b. Staggered popping bubbles (85ms 1.0x -> 1.30x swell before burst) & Black Hole swallows & Bomb 3-layer explosions
+            for popping in appState.poppingBubbles {
+                let pt = layout.toScreenPoint(popping.position, cameraTopRow: camTop)
+                let scale: CGFloat = popping.delay > 0
+                    ? 1.0
+                    : CGFloat(1.0 + 0.30 * min(1.0, popping.age / popping.swellDuration))
+                BubblePalette.drawBubble(
+                    in: &layer,
+                    kind: popping.kind,
+                    center: pt,
+                    radius: screenRadius * scale,
+                    symbolMode: effectiveSymbolMode,
+                    time: animTime,
+                    increaseContrast: increaseContrast,
+                    dark: dark
+                )
+            }
+
+            for swallow in appState.blackHoleSwallows {
+                let t = min(1.0, max(0.0, swallow.age / swallow.duration))
+                let sPt = layout.toScreenPoint(swallow.start, cameraTopRow: camTop)
+                let tPt = layout.toScreenPoint(swallow.target, cameraTopRow: camTop)
+                let spiralR = (1.0 - t) * Double(screenRadius) * 0.65
+                let angle = t * .pi * 3.5
+                let pos = CGPoint(
+                    x: sPt.x + (tPt.x - sPt.x) * CGFloat(t) + CGFloat(cos(angle) * spiralR),
+                    y: sPt.y + (tPt.y - sPt.y) * CGFloat(t) + CGFloat(sin(angle) * spiralR)
+                )
+                BubblePalette.drawBubble(
+                    in: &layer,
+                    kind: swallow.kind,
+                    center: pos,
+                    radius: max(1.0, screenRadius * CGFloat(1.0 - t * 0.88)),
+                    symbolMode: effectiveSymbolMode,
+                    time: animTime,
+                    increaseContrast: increaseContrast,
+                    dark: dark
+                )
+            }
+
+            for blast in appState.bombBlasts {
+                let center = layout.toScreenPoint(blast.position, cameraTopRow: camTop)
+                let p = min(1.0, blast.age / blast.duration)
+                if blast.age < 0.10 {
+                    let flashA = 1.0 - blast.age / 0.10
+                    let r = screenRadius * CGFloat(2.4 + (blast.age / 0.10) * 1.4)
+                    layer.fill(
+                        Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                        with: .color(Color.white.opacity(flashA * 0.88))
+                    )
+                }
+                if blast.age < 0.35 {
+                    let cloudP = blast.age / 0.35
+                    let cloudR = screenRadius * CGFloat(1.5 + cloudP * 3.0)
+                    layer.fill(
+                        Path(ellipseIn: CGRect(x: center.x - cloudR, y: center.y - cloudR, width: cloudR * 2, height: cloudR * 2)),
+                        with: .radialGradient(
+                            Gradient(colors: [Color.yellow.opacity(0.65 * (1 - cloudP)), Color.orange.opacity(0.55 * (1 - cloudP)), .clear]),
+                            center: center, startRadius: screenRadius * 0.4, endRadius: cloudR
+                        )
+                    )
+                }
+                let ringR = screenRadius * CGFloat(1.6 + p * 3.6)
+                layer.stroke(
+                    Path(ellipseIn: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2)),
+                    with: .color(Color.yellow.opacity(max(0.0, (1.0 - p) * 0.85))),
+                    lineWidth: max(2.0, 5.0 * CGFloat(1.0 - p))
+                )
             }
 
             // 8. Falling detached bubbles (viewport space) with squash-and-stretch
@@ -1254,13 +1332,12 @@ struct BubbleCanvasView: View {
                 )
             }
 
-            // 10.5. Glowing energy orbs curving into the Beam charge meter
-            let actualBeamTarget = beamScreenPos(layout: layout)
+            // 10.5. Glowing energy orbs curving into Booster Dock slots
             for orb in appState.energyOrbs {
                 let t = min(1.0, max(0.0, orb.age / orb.duration))
                 let eased = t * t * (3.0 - 2.0 * t)
                 let startPt = layout.toScreenPoint(orb.startPoint, cameraTopRow: orb.isStartViewportSpace ? 0.0 : camTop)
-                let endPt = actualBeamTarget
+                let endPt = layout.toScreenPoint(orb.targetPoint)
                 let ctrl = CGPoint(
                     x: (startPt.x + endPt.x) * 0.5 + CGFloat(orb.arcBias) * layout.scale * 3.4,
                     y: min(startPt.y, endPt.y) - layout.scale * 2.4

@@ -5,9 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BUBBLE_RING_CAPACITY 64
+#define BUBBLE_RING_CAPACITY 128
 #define BUBBLE_RING_MASK (BUBBLE_RING_CAPACITY - 1)
-#define BUBBLE_MAX_VOICES 24
+#define BUBBLE_MAX_VOICES 32
 #define BUBBLE_MAX_FADE_VOICES 8
 #define BUBBLE_STEAL_FADE_SEC 0.008f
 #define BUBBLE_TWO_PI 6.28318530717958647692f
@@ -190,22 +190,25 @@ static void trigger_event(BubbleAudioSynth *dsp, SFXEvent ev) {
             break;
 
         case BUBBLE_SFX_POP: {
-            int32_t count = ev.param_a < 1 ? 1 : (ev.param_a > 6 ? 6 : ev.param_a);
-            int32_t combo = ev.param_b < 1 ? 1 : (ev.param_b > 6 ? 6 : ev.param_b);
-            int base_idx = (combo - 1);
-            if (base_idx > 5) base_idx = 5;
-            int pops = count > 4 ? 4 : count;
+            /* 12-step ascending botanical glassy-marimba combo scale (45ms wave stagger). */
+            static const float marimba[12] = {
+                392.00f, 440.00f, 493.88f, 523.25f, 587.33f, 659.25f,
+                739.99f, 783.99f, 880.00f, 987.77f, 1046.50f, 1174.66f
+            };
+            int32_t count = ev.param_a < 1 ? 1 : (ev.param_a > 8 ? 8 : ev.param_a);
+            int32_t combo = ev.param_b < 1 ? 1 : (ev.param_b > 12 ? 12 : ev.param_b);
+            int base_idx = combo - 1;
+            int pops = count > 6 ? 6 : count;
             for (int i = 0; i < pops; ++i) {
                 int idx = base_idx + i;
-                if (idx > 7) idx = 7;
-                float f = pentatonic[idx];
-                float pan = -0.25f + 0.16f * (float)i;
-                spawn_voice(dsp, ev.kind, 0.030f * (float)i, 0.095f, f * 0.72f, f * 1.48f, 0.22f, 0.06f, pan);
+                if (idx > 11) idx = 11;
+                float f = marimba[idx];
+                float pan = -0.32f + 0.13f * (float)i;
+                spawn_voice(dsp, ev.kind, 0.045f * (float)i, 0.105f, f * 0.78f, f * 1.42f, 0.21f, 0.05f, pan);
             }
-            /* Warm harmonic chord swell when combos build (combo >= 2). */
             if (combo >= 2) {
-                float root = pentatonic[base_idx];
-                float swell = 0.09f + 0.02f * (float)(combo > 5 ? 5 : combo);
+                float root = marimba[base_idx > 11 ? 11 : base_idx];
+                float swell = 0.085f + 0.015f * (float)(combo > 6 ? 6 : combo);
                 spawn_voice(dsp, ev.kind, 0.015f, 0.24f, root, root * 1.005f, swell, 0.0f, -0.18f);
                 spawn_voice(dsp, ev.kind, 0.025f, 0.26f, root * 1.498f, root * 1.502f, swell * 0.85f, 0.0f, 0.18f);
             }
@@ -338,6 +341,55 @@ static void trigger_event(BubbleAudioSynth *dsp, SFXEvent ev) {
             }
             break;
         }
+
+        case BUBBLE_SFX_WOOD_CRACK:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.065f, 380.0f, 170.0f, 0.24f, 0.42f, -0.08f);
+            spawn_voice(dsp, ev.kind, 0.012f, 0.050f, 620.0f, 290.0f, 0.14f, 0.30f, 0.08f);
+            break;
+
+        case BUBBLE_SFX_WOOD_BREAK:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.110f, 260.0f, 88.0f, 0.28f, 0.56f, 0.0f);
+            spawn_voice(dsp, ev.kind, 0.018f, 0.085f, 540.0f, 210.0f, 0.16f, 0.40f, -0.18f);
+            break;
+
+        case BUBBLE_SFX_CLOUD_POOF:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.160f, 520.0f, 940.0f, 0.16f, 0.62f, -0.12f);
+            spawn_voice(dsp, ev.kind, 0.020f, 0.150f, 760.0f, 1180.0f, 0.12f, 0.52f, 0.12f);
+            break;
+
+        case BUBBLE_SFX_BLACK_HOLE:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.200f, 440.0f, 82.0f, 0.26f, 0.22f, 0.0f);
+            spawn_voice(dsp, ev.kind, 0.015f, 0.180f, 293.66f, 65.4f, 0.18f, 0.18f, -0.15f);
+            break;
+
+        case BUBBLE_SFX_PAINT_SPLASH:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.095f, 480.0f, 1280.0f, 0.20f, 0.32f, -0.12f);
+            spawn_voice(dsp, ev.kind, 0.028f, 0.090f, 720.0f, 1640.0f, 0.16f, 0.22f, 0.14f);
+            break;
+
+        case BUBBLE_SFX_PLUS_MOVES:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.110f, 523.25f, 659.25f, 0.20f, 0.0f, -0.10f);
+            spawn_voice(dsp, ev.kind, 0.060f, 0.150f, 783.99f, 1046.50f, 0.22f, 0.0f, 0.10f);
+            break;
+
+        case BUBBLE_SFX_MINUS_MOVES:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.120f, 349.23f, 261.63f, 0.20f, 0.08f, 0.0f);
+            spawn_voice(dsp, ev.kind, 0.080f, 0.160f, 261.63f, 174.61f, 0.20f, 0.10f, 0.0f);
+            break;
+
+        case BUBBLE_SFX_BOOSTER_EQUIP:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.090f, 587.33f, 880.00f, 0.18f, 0.04f, -0.08f);
+            spawn_voice(dsp, ev.kind, 0.020f, 0.110f, 880.00f, 1174.66f, 0.16f, 0.02f, 0.08f);
+            break;
+
+        case BUBBLE_SFX_FIREBALL_READY:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.150f, 523.25f, 783.99f, 0.22f, 0.10f, -0.15f);
+            spawn_voice(dsp, ev.kind, 0.065f, 0.180f, 783.99f, 1318.51f, 0.22f, 0.08f, 0.15f);
+            break;
+
+        case BUBBLE_SFX_FINALE_LAUNCH:
+            spawn_voice(dsp, ev.kind, 0.000f, 0.110f, 320.0f, 920.0f, 0.18f, 0.24f, ((ev.param_a & 1) == 0 ? -0.22f : 0.22f));
+            break;
     }
 }
 

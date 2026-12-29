@@ -75,6 +75,18 @@ public final class HapticsController {
         case .lose:
             notificationGenerator.notificationOccurred(.error)
             notificationGenerator.prepare()
+        case .swap, .boosterEquip:
+            softImpact.impactOccurred(intensity: 0.55)
+            softImpact.prepare()
+        case .woodCrack, .blackHole, .minusMoves:
+            rigidImpact.impactOccurred(intensity: 0.72)
+            rigidImpact.prepare()
+        case .paintSplash, .plusMoves:
+            lightImpact.impactOccurred(intensity: 0.85)
+            lightImpact.prepare()
+        case .finaleLaunch:
+            lightImpact.impactOccurred(intensity: 0.50)
+            lightImpact.prepare()
         }
         #else
         _ = event

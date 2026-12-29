@@ -23,6 +23,10 @@ final class AudioDSPTests: XCTestCase {
             BUBBLE_SFX_BUCKET, BUBBLE_SFX_FIREBALL, BUBBLE_SFX_ICE_CRACK, BUBBLE_SFX_LIGHTNING,
             BUBBLE_SFX_ANIMAL_CALL,
             BUBBLE_SFX_BEAM, BUBBLE_SFX_SUPER_BEAM, BUBBLE_SFX_BEAM_READY,
+            BUBBLE_SFX_WOOD_CRACK, BUBBLE_SFX_WOOD_BREAK, BUBBLE_SFX_CLOUD_POOF,
+            BUBBLE_SFX_BLACK_HOLE, BUBBLE_SFX_PAINT_SPLASH, BUBBLE_SFX_PLUS_MOVES,
+            BUBBLE_SFX_MINUS_MOVES, BUBBLE_SFX_BOOSTER_EQUIP, BUBBLE_SFX_FIREBALL_READY,
+            BUBBLE_SFX_FINALE_LAUNCH,
         ]
 
         for rate in rates {
@@ -101,15 +105,15 @@ final class AudioDSPTests: XCTestCase {
 
         var accepted = 0
         var rejected = 0
-        for i in 0..<100 {
+        for i in 0..<160 {
             if bubble_audio_enqueue(dsp, BUBBLE_SFX_BOMB, Int32(i), 1) {
                 accepted += 1
             } else {
                 rejected += 1
             }
         }
-        XCTAssertEqual(accepted, 64)
-        XCTAssertEqual(rejected, 36)
+        XCTAssertEqual(accepted, 128)
+        XCTAssertEqual(rejected, 32)
 
         var left = [Float](repeating: 0, count: 4096)
         var right = [Float](repeating: 0, count: 4096)

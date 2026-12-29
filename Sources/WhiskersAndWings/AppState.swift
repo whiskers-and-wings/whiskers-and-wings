@@ -32,6 +32,16 @@ public enum SoundEffectEvent: Equatable, Sendable {
     case iceCrack
     case lightning
     case animalCall(world: WorldTheme, voiceIndex: Int)
+    case woodCrack
+    case woodBreak
+    case cloudPoof
+    case blackHole
+    case paintSplash
+    case plusMoves
+    case minusMoves
+    case boosterEquip
+    case fireballReady
+    case finaleLaunch(index: Int)
 }
 
 public enum HapticEvent: Equatable, Sendable {
@@ -48,6 +58,14 @@ public enum HapticEvent: Equatable, Sendable {
     case ceilingDrop
     case win
     case lose
+    case swap
+    case woodCrack
+    case blackHole
+    case paintSplash
+    case plusMoves
+    case minusMoves
+    case boosterEquip
+    case finaleLaunch
 }
 
 struct PopBurstEffect: Identifiable {
@@ -59,11 +77,41 @@ struct PopBurstEffect: Identifiable {
     let duration: Double = 0.36
 }
 
+struct PoppingBubbleEffect: Identifiable {
+    let id = UUID()
+    let position: Point2D
+    let kind: BubbleKind
+    let burstColor: Color
+    let scoreText: String
+    var delay: Double
+    var age: Double = 0
+    let swellDuration: Double = 0.085
+    var didBurst: Bool = false
+}
+
+struct BlackHoleSwallowEffect: Identifiable {
+    let id = UUID()
+    let start: Point2D
+    let target: Point2D
+    let kind: BubbleKind
+    var age: Double = 0
+    let duration: Double = 0.18
+}
+
+struct BombBlastEffect: Identifiable {
+    let id = UUID()
+    let position: Point2D
+    var age: Double = 0
+    let duration: Double = 0.45
+}
+
 struct SnapRippleEffect: Identifiable {
     let id = UUID()
     let coord: HexCoord
     let dx: Double
     let dy: Double
+    var delay: Double = 0
+    var amplitudeScale: Double = 1.0
     var age: Double = 0
     let duration: Double = 0.24
 }
@@ -235,6 +283,9 @@ public final class AppState: ObservableObject {
     @Published public var boosterGrantBanner: String? = nil
 
     var popBursts: [PopBurstEffect] = []
+    var poppingBubbles: [PoppingBubbleEffect] = []
+    var blackHoleSwallows: [BlackHoleSwallowEffect] = []
+    var bombBlasts: [BombBlastEffect] = []
     var snapRipples: [SnapRippleEffect] = []
     var fallingBubbles: [FallingBubbleEffect] = []
     var scoreCallouts: [FloatingScoreEffect] = []
@@ -324,6 +375,9 @@ public final class AppState: ObservableObject {
             || winFinaleCountdown > 0
             || abs(displayCameraTopRow - engine.cameraTopRow) > 1e-4
             || !popBursts.isEmpty
+            || !poppingBubbles.isEmpty
+            || !blackHoleSwallows.isEmpty
+            || !bombBlasts.isEmpty
             || !snapRipples.isEmpty
             || !fallingBubbles.isEmpty
             || !scoreCallouts.isEmpty
@@ -796,6 +850,7 @@ public final class AppState: ObservableObject {
                 swapAnimElapsed = 0.0
             }
             emitSound(.swap)
+            emitHaptic(.swap)
             setTransientCompanionMood(.swap, duration: 0.75)
             announce("Swapped to \(engine.currentBubble.accessibilityName)")
             syncSimulationEffectFlags()
@@ -853,7 +908,8 @@ public final class AppState: ObservableObject {
         }
         if engine.equipTrayBooster(kind) {
             aimGuideCache = nil
-            emitSound(.swap)
+            emitSound(.boosterEquip)
+            emitHaptic(.boosterEquip)
             setTransientCompanionMood(.celebrate, duration: 0.75)
             announce("\(kind.displayName) equipped. Aim to fire, or cancel.")
         }
@@ -1163,8 +1219,8 @@ public final class AppState: ObservableObject {
                             finaleRemainingToDisplay -= 1
                             displayedWinFinaleShots = finaleRemainingToDisplay
                         }
-                        emitSound(.launch)
-                        emitHaptic(.launch)
+                        emitSound(.finaleLaunch(index: index))
+                        emitHaptic(.finaleLaunch)
                     }
                     continue
                 }
@@ -1256,8 +1312,57 @@ public final class AppState: ObservableObject {
             popBursts.removeAll { $0.age >= $0.duration }
         }
 
+        if !poppingBubbles.isEmpty {
+            for index in poppingBubbles.indices {
+                if poppingBubbles[index].delay > 0 {
+                    poppingBubbles[index].delay = max(0, poppingBubbles[index].delay - dt)
+                    continue
+                }
+                poppingBubbles[index].age += dt
+                if !poppingBubbles[index].didBurst && poppingBubbles[index].age >= poppingBubbles[index].swellDuration {
+                    poppingBubbles[index].didBurst = true
+                    let p = poppingBubbles[index]
+                    appendPopBurst(
+                        PopBurstEffect(position: p.position, color: p.burstColor, isViewportSpace: false)
+                    )
+                    appendScoreCallout(
+                        FloatingScoreEffect(
+                            position: Point2D(
+                                x: min(HexGrid.boardWidth - 1.4, max(1.4, p.position.x)),
+                                y: max(1.6, p.position.y - 0.35)
+                            ),
+                            text: p.scoreText,
+                            accent: p.burstColor,
+                            isViewportSpace: false,
+                            isBanner: false,
+                            duration: 0.72
+                        )
+                    )
+                }
+            }
+            poppingBubbles.removeAll { $0.didBurst }
+        }
+
+        if !blackHoleSwallows.isEmpty {
+            for index in blackHoleSwallows.indices {
+                blackHoleSwallows[index].age += dt
+            }
+            blackHoleSwallows.removeAll { $0.age >= $0.duration }
+        }
+
+        if !bombBlasts.isEmpty {
+            for index in bombBlasts.indices {
+                bombBlasts[index].age += dt
+            }
+            bombBlasts.removeAll { $0.age >= $0.duration }
+        }
+
         if !snapRipples.isEmpty {
             for index in snapRipples.indices {
+                if snapRipples[index].delay > 0 {
+                    snapRipples[index].delay = max(0, snapRipples[index].delay - dt)
+                    continue
+                }
                 snapRipples[index].age += dt
             }
             snapRipples.removeAll { $0.age >= $0.duration }
@@ -1369,8 +1474,8 @@ public final class AppState: ObservableObject {
                             EnergyOrbEffect(
                                 startPoint: fallingBubbles[index].position,
                                 isStartViewportSpace: true,
-                                targetPoint: Self.beamMeterBoardPoint,
-                                color: BubblePalette.accentColor(for: fallingBubbles[index].kind),
+                                targetPoint: Point2D(x: HexGrid.boardWidth * 0.16, y: HexGrid.boardHeight + 1.2),
+                                color: Color.orange,
                                 arcBias: bias
                             )
                         )
@@ -1481,16 +1586,89 @@ public final class AppState: ObservableObject {
         let firedBooster = resolution.beamKindFired
         let isPiercingShot = (firedBooster != nil) || wasFireball
 
-        // Tactile 1-ring hex neighbor impact ripple on snap (never for Beam / Fireball shots)
-        if !isPiercingShot {
+        // Tactile 2-ring damped hex neighbor impact ripple on snap (never for Beam / Fireball shots)
+        if !isPiercingShot && !resolution.blackHoleSwallowed {
             let originPos = resolution.snappedPosition
-            for neighbor in engine.grid.neighbors(of: resolution.snappedCoord) where engine.grid.bubble(at: neighbor) != nil {
+            let ring1 = engine.grid.neighbors(of: resolution.snappedCoord)
+            var visitedRipple: Set<HexCoord> = [resolution.snappedCoord]
+            for neighbor in ring1 {
+                visitedRipple.insert(neighbor)
+                guard engine.grid.bubble(at: neighbor) != nil else { continue }
                 let nPos = engine.grid.center(for: neighbor)
                 let vx = nPos.x - originPos.x
                 let vy = nPos.y - originPos.y
                 let len = max(0.001, hypot(vx, vy))
-                snapRipples.append(SnapRippleEffect(coord: neighbor, dx: vx / len, dy: vy / len))
+                snapRipples.append(SnapRippleEffect(coord: neighbor, dx: vx / len, dy: vy / len, delay: 0.0, amplitudeScale: 1.0))
             }
+            for n1 in ring1 {
+                for n2 in engine.grid.neighbors(of: n1) where visitedRipple.insert(n2).inserted && engine.grid.bubble(at: n2) != nil {
+                    let nPos = engine.grid.center(for: n2)
+                    let vx = nPos.x - originPos.x
+                    let vy = nPos.y - originPos.y
+                    let len = max(0.001, hypot(vx, vy))
+                    snapRipples.append(SnapRippleEffect(coord: n2, dx: vx / len, dy: vy / len, delay: 0.040, amplitudeScale: 0.42))
+                }
+            }
+        }
+
+        if resolution.blackHoleSwallowed, let holeCoord = resolution.blackHoleCoord {
+            emitSound(.blackHole)
+            emitHaptic(.blackHole)
+            blackHoleSwallows.append(
+                BlackHoleSwallowEffect(
+                    start: resolution.snappedPosition,
+                    target: engine.grid.center(for: holeCoord),
+                    kind: resolution.snappedKind
+                )
+            )
+        }
+        if !resolution.crackedWood.isEmpty {
+            emitSound(.woodCrack)
+            emitHaptic(.woodCrack)
+        }
+        if !resolution.destroyedWood.isEmpty {
+            emitSound(.woodBreak)
+            emitHaptic(.woodCrack)
+        }
+        if !resolution.dissipatedClouds.isEmpty {
+            emitSound(.cloudPoof)
+            for cloud in resolution.dissipatedClouds {
+                appendPopBurst(PopBurstEffect(position: cloud.position, color: Color.white, isViewportSpace: false))
+            }
+        }
+        if !resolution.paintSplashed.isEmpty {
+            emitSound(.paintSplash)
+            emitHaptic(.paintSplash)
+            for splash in resolution.paintSplashed {
+                appendPopBurst(PopBurstEffect(position: splash.position, color: BubblePalette.accentColor(for: splash.kind), isViewportSpace: false))
+            }
+        }
+        if resolution.movesDelta > 0 {
+            emitSound(.plusMoves)
+            emitHaptic(.plusMoves)
+            appendScoreCallout(
+                FloatingScoreEffect(
+                    position: resolution.snappedPosition,
+                    text: "+\(resolution.movesDelta) SHOTS!",
+                    accent: Color.green,
+                    isViewportSpace: false,
+                    isBanner: true,
+                    duration: 0.95
+                )
+            )
+        } else if resolution.movesDelta < 0 {
+            emitSound(.minusMoves)
+            emitHaptic(.minusMoves)
+            appendScoreCallout(
+                FloatingScoreEffect(
+                    position: resolution.snappedPosition,
+                    text: "\(resolution.movesDelta) SHOTS",
+                    accent: Color.red,
+                    isViewportSpace: false,
+                    isBanner: true,
+                    duration: 0.95
+                )
+            )
         }
 
         if let firedBooster {
@@ -1512,12 +1690,13 @@ public final class AppState: ObservableObject {
                         kind: firedBooster,
                         origin: viewportOrigin,
                         endpoint: viewportEndpoint,
-                        duration: firedBooster == .superBeam ? 0.55 : 0.42
+                        duration: firedBooster == .superBeam ? 0.95 : 0.90
                     )
                 )
             }
         } else if resolution.bombDetonated {
             shakeTimeRemaining = 0.24
+            bombBlasts.append(BombBlastEffect(position: resolution.snappedPosition))
             emitSound(.bomb)
             emitHaptic(.bomb)
             setTransientCompanionMood(.celebrate, duration: 1.2)
@@ -1533,7 +1712,7 @@ public final class AppState: ObservableObject {
             if resolution.comboCount >= 2 || !resolution.dropped.isEmpty {
                 setTransientCompanionMood(.celebrate, duration: 1.1)
             }
-        } else {
+        } else if !resolution.blackHoleSwallowed {
             emitSound(.snap)
         }
 
@@ -1562,6 +1741,7 @@ public final class AppState: ObservableObject {
         let comboMult = GameEngine.comboMultiplier(forCombo: max(1, resolution.comboCount))
         let perBubblePopScore = max(10, Int((10.0 * comboMult).rounded()))
 
+        // Distance-ordered staggered popping wave (45ms per hex hop, 85ms swell before burst)
         for popped in resolution.popped {
             let burstColor: Color = {
                 if let firedBooster {
@@ -1572,28 +1752,38 @@ public final class AppState: ObservableObject {
             }()
 
             if !(wasFireball && burstCoordsDuringFlight.contains(popped.coord)) {
-                appendPopBurst(
-                    PopBurstEffect(
-                        position: popped.position,
-                        color: burstColor,
-                        isViewportSpace: false
+                if reduceMotionEnabled {
+                    appendPopBurst(
+                        PopBurstEffect(position: popped.position, color: burstColor, isViewportSpace: false)
                     )
-                )
+                    appendScoreCallout(
+                        FloatingScoreEffect(
+                            position: Point2D(
+                                x: min(HexGrid.boardWidth - 1.4, max(1.4, popped.position.x)),
+                                y: max(1.6, popped.position.y - 0.35)
+                            ),
+                            text: "+\(perBubblePopScore)",
+                            accent: burstColor,
+                            isViewportSpace: false,
+                            isBanner: false,
+                            duration: 0.72
+                        )
+                    )
+                } else {
+                    let hopDist = Int(round(hypot(popped.position.x - resolution.snappedPosition.x, popped.position.y - resolution.snappedPosition.y) / HexGrid.bubbleDiameter))
+                    let delay = min(0.32, Double(max(0, hopDist)) * 0.045)
+                    if poppingBubbles.count >= 48 { poppingBubbles.removeFirst() }
+                    poppingBubbles.append(
+                        PoppingBubbleEffect(
+                            position: popped.position,
+                            kind: popped.kind,
+                            burstColor: burstColor,
+                            scoreText: "+\(perBubblePopScore)",
+                            delay: delay
+                        )
+                    )
+                }
             }
-
-            appendScoreCallout(
-                FloatingScoreEffect(
-                    position: Point2D(
-                        x: min(HexGrid.boardWidth - 1.4, max(1.4, popped.position.x)),
-                        y: max(1.6, popped.position.y - 0.35)
-                    ),
-                    text: "+\(perBubblePopScore)",
-                    accent: burstColor,
-                    isViewportSpace: false,
-                    isBanner: false,
-                    duration: 0.72
-                )
-            )
 
             if !isPiercingShot {
                 let bias = (Double(effectRng.nextInt(upperBound: 200)) / 100.0) - 1.0
@@ -1601,7 +1791,7 @@ public final class AppState: ObservableObject {
                     EnergyOrbEffect(
                         startPoint: popped.position,
                         isStartViewportSpace: false,
-                        targetPoint: Self.beamMeterBoardPoint,
+                        targetPoint: Point2D(x: HexGrid.boardWidth * 0.84, y: HexGrid.boardHeight + 1.2),
                         color: BubblePalette.accentColor(for: popped.kind),
                         arcBias: bias
                     )
@@ -1661,6 +1851,26 @@ public final class AppState: ObservableObject {
                     position: Point2D(x: HexGrid.boardWidth * 0.5, y: bannerY),
                     comboCount: resolution.comboCount,
                     multiplierText: multText
+                )
+            )
+            let praise: String = {
+                switch resolution.comboCount {
+                case 2: return "NICE!"
+                case 3: return "COOL!"
+                case 4: return "GOOD!"
+                case 5: return "GREAT!"
+                case 6: return "AWESOME!"
+                default: return "AMAZING!"
+                }
+            }()
+            appendScoreCallout(
+                FloatingScoreEffect(
+                    position: Point2D(x: HexGrid.boardWidth * 0.5, y: max(2.2, bannerY - 1.3)),
+                    text: praise,
+                    accent: Color(red: 1.0, green: 0.84, blue: 0.18),
+                    isViewportSpace: true,
+                    isBanner: true,
+                    duration: 0.90
                 )
             )
         }
@@ -1987,6 +2197,9 @@ public final class AppState: ObservableObject {
 
     private func resetTransientEffects() {
         popBursts.removeAll()
+        poppingBubbles.removeAll()
+        blackHoleSwallows.removeAll()
+        bombBlasts.removeAll()
         snapRipples.removeAll()
         fallingBubbles.removeAll()
         scoreCallouts.removeAll()

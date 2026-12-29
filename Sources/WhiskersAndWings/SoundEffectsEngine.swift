@@ -159,6 +159,26 @@ public final class SoundEffectsEngine {
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_LIGHTNING, 0, 0)
         case let .animalCall(world, voiceIndex):
             _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_ANIMAL_CALL, Int32(world.rawValue), Int32(voiceIndex))
+        case .woodCrack:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_WOOD_CRACK, 0, 0)
+        case .woodBreak:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_WOOD_BREAK, 0, 0)
+        case .cloudPoof:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_CLOUD_POOF, 0, 0)
+        case .blackHole:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_BLACK_HOLE, 0, 0)
+        case .paintSplash:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_PAINT_SPLASH, 0, 0)
+        case .plusMoves:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_PLUS_MOVES, 0, 0)
+        case .minusMoves:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_MINUS_MOVES, 0, 0)
+        case .boosterEquip:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_BOOSTER_EQUIP, 0, 0)
+        case .fireballReady:
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_FIREBALL_READY, 0, 0)
+        case let .finaleLaunch(index):
+            _ = bubble_audio_enqueue(dsp, BUBBLE_SFX_FINALE_LAUNCH, Int32(index), 0)
         }
 
         if !ambientEnabled {
