@@ -17,13 +17,21 @@ STUB_TOOL = r'''
 import json, os, pathlib, plistlib, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
+record = {
+    "name": name,
+    "args": args,
+    "clang": os.environ.get("CLANG_MODULE_CACHE_PATH"),
+    "swift": os.environ.get("SWIFT_MODULECACHE_PATH"),
+}
+if name == "xcodebuild" and "-authenticationKeyPath" in args:
+    kp = pathlib.Path(args[args.index("-authenticationKeyPath") + 1])
+    record["auth_key_exists"] = kp.is_file()
+    if kp.is_file():
+        record["auth_key_mode"] = oct(kp.stat().st_mode & 0o777)
+        record["auth_key_parent_mode"] = oct(kp.parent.stat().st_mode & 0o777)
+        record["auth_key_header"] = kp.read_text(encoding="utf-8").splitlines()[0]
 with open(os.environ["CALLS"], "a", encoding="utf-8") as stream:
-    stream.write(json.dumps({
-        "name": name,
-        "args": args,
-        "clang": os.environ.get("CLANG_MODULE_CACHE_PATH"),
-        "swift": os.environ.get("SWIFT_MODULECACHE_PATH"),
-    }) + "\n")
+    stream.write(json.dumps(record) + "\n")
 if name == "swift" and args and args[0] == "build":
     scratch = pathlib.Path(args[args.index("--scratch-path") + 1])
     release = scratch / "arm64-apple-macosx/release"
@@ -48,6 +56,8 @@ if name == "xcodebuild":
         if os.environ.get("STUB_SKIP_BACKDROPS") != "1":
             for idx in range(1, 4):
                 (app / f"backdrop-{idx:02d}.png").write_bytes(b"png")
+        if os.environ.get("STUB_SKIP_CAMPAIGN_PACK") != "1":
+            (app / "curated_campaign.json").write_text("{}", encoding="utf-8")
         bundle_id = os.environ.get("STUB_ARCHIVED_BUNDLE_ID")
         build_num = os.environ.get("STUB_ARCHIVED_BUILD_NUMBER")
         if bundle_id is None:
@@ -97,7 +107,7 @@ class BuildPathTests(unittest.TestCase):
             stub.write_text(f"#!{sys.executable}\n" + STUB_TOOL, encoding="utf-8")
             stub.chmod(0o700)
 
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("WHISKERS_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("WHISKERS_", "ASC_"))}
         self.env.update(
             HOME=str(self.home),
             PATH=str(bin_dir) + ":" + os.environ["PATH"],
@@ -234,7 +244,7 @@ class ArchiveTestFlightTests(unittest.TestCase):
             stub.write_text(f"#!{sys.executable}\n" + STUB_TOOL, encoding="utf-8")
             stub.chmod(0o700)
 
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("WHISKERS_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("WHISKERS_", "ASC_"))}
         self.env.update(
             HOME=str(self.home),
             PATH=str(bin_dir) + ":" + os.environ["PATH"],
@@ -395,6 +405,236 @@ class ArchiveTestFlightTests(unittest.TestCase):
             self.assertIn("-authenticationKeyID", call["args"])
             self.assertIn("ABC123", call["args"])
             self.assertIn("-authenticationKeyIssuerID", call["args"])
+
+    def _make_pass_stub(self, entries: dict[str, str], exit_code: int = 0) -> Path:
+        stub_dir = self.home / "bin"
+        stub_dir.mkdir(exist_ok=True)
+        stub = stub_dir / "stub-pass"
+        stub.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            f"EXIT_CODE = {exit_code}\n"
+            f"ENTRIES = {json.dumps(entries)}\n"
+            "if EXIT_CODE != 0:\n"
+            "    sys.exit(EXIT_CODE)\n"
+            "if len(sys.argv) != 3 or sys.argv[1] != 'show':\n"
+            "    sys.exit(2)\n"
+            "val = ENTRIES.get(sys.argv[2])\n"
+            "if val is None:\n"
+            "    sys.exit(1)\n"
+            "sys.stdout.write(val)\n",
+            encoding="utf-8",
+        )
+        stub.chmod(0o700)
+        return stub
+
+    def _patch_temp_script_for_stub_xcodebuild(self) -> None:
+        temp_script = self.root / "archive-testflight.sh"
+        original_script = temp_script.read_text(encoding="utf-8")
+        self.assertIn('PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild', original_script)
+        temp_script.write_text(
+            original_script.replace('PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild', "xcodebuild"),
+            encoding="utf-8",
+        )
+
+    def test_rejects_missing_curated_campaign_json(self) -> None:
+        result = self.run_archive(
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            STUB_SKIP_CAMPAIGN_PACK="1",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("curated_campaign.json", result.stderr)
+
+    def test_ephemeral_pass_key_deployed_with_strict_perms_and_cleaned_up_on_success(self) -> None:
+        pass_stub = self._make_pass_stub(
+            {
+                "global/apple/asc-key-id": "TESTKEY123\n",
+                "global/apple/asc-issuer-id": "11111111-2222-3333-4444-555555555555\n",
+                "global/apple/asc-private-key": "-----BEGIN PRIVATE KEY-----\nFAKEKEYDATA\n-----END PRIVATE KEY-----\n",
+            }
+        )
+        self._patch_temp_script_for_stub_xcodebuild()
+        tmp_dir = self.home / "tmp"
+        tmp_dir.mkdir()
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_PASS_PREFIX="global/apple/asc",
+            ASC_PASS_BIN=str(pass_stub),
+            TMPDIR=str(tmp_dir),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        xcodebuild_calls = [c for c in self.read_calls() if c["name"] == "xcodebuild"]
+        self.assertEqual(len(xcodebuild_calls), 2)
+        key_paths: list[Path] = []
+        for call in xcodebuild_calls:
+            self.assertTrue(call.get("auth_key_exists"))
+            self.assertEqual(call.get("auth_key_mode"), "0o600")
+            self.assertEqual(call.get("auth_key_parent_mode"), "0o700")
+            self.assertEqual(call.get("auth_key_header"), "-----BEGIN PRIVATE KEY-----")
+            kp = Path(call["args"][call["args"].index("-authenticationKeyPath") + 1])
+            self.assertTrue(str(kp).endswith("/AuthKey_TESTKEY123.p8"))
+            self.assertNotIn(str(self.root), str(kp))
+            self.assertEqual(call["args"][call["args"].index("-authenticationKeyID") + 1], "TESTKEY123")
+            self.assertEqual(
+                call["args"][call["args"].index("-authenticationKeyIssuerID") + 1],
+                "11111111-2222-3333-4444-555555555555",
+            )
+            key_paths.append(kp)
+        for kp in key_paths:
+            self.assertFalse(kp.exists(), "Ephemeral .p8 key file must be removed after exit")
+            self.assertFalse(kp.parent.exists(), "Ephemeral key temp dir must be removed after exit")
+
+    def test_ephemeral_pass_key_cleaned_up_on_xcodebuild_failure(self) -> None:
+        pass_stub = self._make_pass_stub(
+            {
+                "global/apple/asc-key-id": "TESTKEY123\n",
+                "global/apple/asc-issuer-id": "11111111-2222-3333-4444-555555555555\n",
+                "global/apple/asc-private-key": "-----BEGIN PRIVATE KEY-----\nFAKEKEYDATA\n-----END PRIVATE KEY-----\n",
+            }
+        )
+        self._patch_temp_script_for_stub_xcodebuild()
+        tmp_dir = self.home / "tmp"
+        tmp_dir.mkdir()
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_PASS_PREFIX="global/apple/asc",
+            ASC_PASS_BIN=str(pass_stub),
+            TMPDIR=str(tmp_dir),
+            XCODEBUILD_FAILURE="1",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        xcodebuild_calls = [c for c in self.read_calls() if c["name"] == "xcodebuild"]
+        self.assertEqual(len(xcodebuild_calls), 1)
+        self.assertTrue(xcodebuild_calls[0].get("auth_key_exists"))
+        kp = Path(xcodebuild_calls[0]["args"][xcodebuild_calls[0]["args"].index("-authenticationKeyPath") + 1])
+        self.assertFalse(kp.exists(), "Ephemeral .p8 key file must be removed after failure")
+        self.assertFalse(kp.parent.exists(), "Ephemeral key temp dir must be removed after failure")
+
+    def test_rejects_mixing_asc_pass_prefix_with_static_asc_vars(self) -> None:
+        for extra in (
+            {"ASC_KEY_PATH": "/tmp/key.p8"},
+            {"ASC_KEY_ID": "ABC123"},
+            {"ASC_ISSUER_ID": "11111111-2222-3333-4444-555555555555"},
+        ):
+            with self.subTest(extra=extra):
+                if self.calls.exists():
+                    self.calls.unlink()
+                result = self.run_archive(
+                    "--upload",
+                    "TEAM123456",
+                    "com.example.whiskers",
+                    "5",
+                    ASC_PASS_PREFIX="global/apple/asc",
+                    **extra,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(self.read_calls(), [])
+
+    def test_rejects_asc_pass_bin_without_asc_pass_prefix(self) -> None:
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_PASS_BIN="/bin/true",
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ASC_PASS_PREFIX", result.stderr)
+        self.assertEqual(self.read_calls(), [])
+
+    def test_rejects_invalid_pass_prefix_or_malformed_pass_secrets_and_cleans_up(self) -> None:
+        tmp_dir = self.home / "tmp"
+        tmp_dir.mkdir()
+
+        with self.subTest(case="traversal-prefix"):
+            if self.calls.exists():
+                self.calls.unlink()
+            result = self.run_archive(
+                "--upload",
+                "TEAM123456",
+                "com.example.whiskers",
+                "5",
+                ASC_PASS_PREFIX="../escape",
+                TMPDIR=str(tmp_dir),
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual(self.read_calls(), [])
+
+        with self.subTest(case="invalid-pem-header"):
+            if self.calls.exists():
+                self.calls.unlink()
+            pass_stub = self._make_pass_stub(
+                {
+                    "global/apple/asc-key-id": "TESTKEY123\n",
+                    "global/apple/asc-issuer-id": "11111111-2222-3333-4444-555555555555\n",
+                    "global/apple/asc-private-key": "NOT-A-PEM-KEY\n",
+                }
+            )
+            result = self.run_archive(
+                "--upload",
+                "TEAM123456",
+                "com.example.whiskers",
+                "5",
+                ASC_PASS_PREFIX="global/apple/asc",
+                ASC_PASS_BIN=str(pass_stub),
+                TMPDIR=str(tmp_dir),
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual([c for c in self.read_calls() if c["name"] == "xcodebuild"], [])
+            self.assertEqual(list(tmp_dir.glob("whiskers-asc.*")), [])
+
+        with self.subTest(case="slash-in-key-id"):
+            if self.calls.exists():
+                self.calls.unlink()
+            pass_stub = self._make_pass_stub(
+                {
+                    "global/apple/asc-key-id": "BAD/ID\n",
+                    "global/apple/asc-issuer-id": "11111111-2222-3333-4444-555555555555\n",
+                    "global/apple/asc-private-key": "-----BEGIN PRIVATE KEY-----\nFAKEKEYDATA\n-----END PRIVATE KEY-----\n",
+                }
+            )
+            result = self.run_archive(
+                "--upload",
+                "TEAM123456",
+                "com.example.whiskers",
+                "5",
+                ASC_PASS_PREFIX="global/apple/asc",
+                ASC_PASS_BIN=str(pass_stub),
+                TMPDIR=str(tmp_dir),
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual([c for c in self.read_calls() if c["name"] == "xcodebuild"], [])
+
+        with self.subTest(case="tmpdir-inside-repo"):
+            if self.calls.exists():
+                self.calls.unlink()
+            pass_stub = self._make_pass_stub(
+                {
+                    "global/apple/asc-key-id": "TESTKEY123\n",
+                    "global/apple/asc-issuer-id": "11111111-2222-3333-4444-555555555555\n",
+                    "global/apple/asc-private-key": "-----BEGIN PRIVATE KEY-----\nFAKEKEYDATA\n-----END PRIVATE KEY-----\n",
+                }
+            )
+            result = self.run_archive(
+                "--upload",
+                "TEAM123456",
+                "com.example.whiskers",
+                "5",
+                ASC_PASS_PREFIX="global/apple/asc",
+                ASC_PASS_BIN=str(pass_stub),
+                TMPDIR=str(self.root),
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual([c for c in self.read_calls() if c["name"] == "xcodebuild"], [])
+            self.assertEqual(list(self.root.glob("whiskers-asc.*")), [])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,23 @@
 #!/bin/bash
 # Build, verify, and optionally upload an iOS TestFlight archive under the external build root.
+# Auth options:
+#   - Static API key: set ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID
+#   - Ephemeral pass-backed API key: set ASC_PASS_PREFIX (reads <prefix>-key-id, <prefix>-issuer-id,
+#     and <prefix>-private-key; writes AuthKey_<ID>.p8 to a 0700/0600 temp dir cleaned up on exit)
+#     with optional ASC_PASS_BIN (defaults to `pass`)
+#   - Xcode account auth: leave all ASC_* variables unset
 set -euo pipefail
 cd "$(dirname "$0")"
+
+ephemeral_key_dir=""
+cleanup_ephemeral_key() {
+    if [ -n "${ephemeral_key_dir:-}" ] && [ -d "$ephemeral_key_dir" ]; then
+        rm -rf "$ephemeral_key_dir"
+    fi
+}
+trap cleanup_ephemeral_key EXIT
+trap 'cleanup_ephemeral_key; exit 130' INT
+trap 'cleanup_ephemeral_key; exit 143' TERM
 
 upload=0
 if [ "${1:-}" = "--upload" ]; then
@@ -24,12 +40,23 @@ if [[ ! "$build_number" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
     exit 2
 fi
 
+asc_pass_prefix="${ASC_PASS_PREFIX:-}"
+asc_pass_bin="${ASC_PASS_BIN:-}"
+
 asc_set_count=0
 [ -n "${ASC_KEY_PATH:-}" ] && asc_set_count=$((asc_set_count + 1))
 [ -n "${ASC_KEY_ID:-}" ] && asc_set_count=$((asc_set_count + 1))
 [ -n "${ASC_ISSUER_ID:-}" ] && asc_set_count=$((asc_set_count + 1))
+if [ -n "$asc_pass_prefix" ] && [ "$asc_set_count" -ne 0 ]; then
+    echo "FAIL: Do not mix ASC_PASS_PREFIX with ASC_KEY_PATH, ASC_KEY_ID, or ASC_ISSUER_ID." >&2
+    exit 2
+fi
+if [ -z "$asc_pass_prefix" ] && [ -n "$asc_pass_bin" ]; then
+    echo "FAIL: ASC_PASS_BIN requires ASC_PASS_PREFIX." >&2
+    exit 2
+fi
 if [ "$asc_set_count" -ne 0 ] && [ "$asc_set_count" -ne 3 ]; then
-    echo "FAIL: Set all three of ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID (or none for Xcode account auth)." >&2
+    echo "FAIL: Set all three of ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID (or ASC_PASS_PREFIX, or none for Xcode account auth)." >&2
     exit 2
 fi
 
@@ -82,7 +109,51 @@ resolve_realpath() {
 
 repo_root="$(pwd -P)"
 auth_args=()
-if [ "$asc_set_count" -eq 3 ]; then
+if [ -n "$asc_pass_prefix" ]; then
+    if [[ "$asc_pass_prefix" == /* ]] || [[ "$asc_pass_prefix" == *".."* ]] || [[ "$asc_pass_prefix" =~ [[:space:]] ]]; then
+        echo "FAIL: Invalid ASC_PASS_PREFIX '$asc_pass_prefix' (must be a relative path with no '..' or whitespace)." >&2
+        exit 2
+    fi
+    pass_cmd="${asc_pass_bin:-pass}"
+    if ! command -v "$pass_cmd" >/dev/null 2>&1; then
+        echo "FAIL: Password store command '$pass_cmd' not found." >&2
+        exit 2
+    fi
+    tmp_base="${TMPDIR:-/tmp}"
+    tmp_base="${tmp_base%/}"
+    [ -n "$tmp_base" ] || tmp_base="/tmp"
+    resolved_tmp_base="$(resolve_realpath "$tmp_base")" || exit 2
+    case "$resolved_tmp_base" in
+        "$repo_root"/*|"$repo_root")
+            echo "FAIL: TMPDIR must be outside the repository root ($repo_root) when using ASC_PASS_PREFIX." >&2
+            exit 2
+            ;;
+    esac
+    asc_key_id="$("$pass_cmd" show "${asc_pass_prefix}-key-id" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    asc_issuer_id="$("$pass_cmd" show "${asc_pass_prefix}-issuer-id" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    if [[ ! "$asc_key_id" =~ ^[A-Za-z0-9]+$ ]]; then
+        echo "FAIL: Invalid key ID retrieved from ${asc_pass_prefix}-key-id." >&2
+        exit 2
+    fi
+    if [[ ! "$asc_issuer_id" =~ ^[A-Za-z0-9-]+$ ]]; then
+        echo "FAIL: Invalid issuer ID retrieved from ${asc_pass_prefix}-issuer-id." >&2
+        exit 2
+    fi
+    ephemeral_key_dir="$(umask 077 && mktemp -d "${resolved_tmp_base}/whiskers-asc.XXXXXX")"
+    chmod 700 "$ephemeral_key_dir"
+    ephemeral_key_file="$ephemeral_key_dir/AuthKey_${asc_key_id}.p8"
+    (umask 077 && "$pass_cmd" show "${asc_pass_prefix}-private-key" > "$ephemeral_key_file")
+    chmod 600 "$ephemeral_key_file"
+    if [ ! -s "$ephemeral_key_file" ] || ! tr -d '\r' < "$ephemeral_key_file" | grep -q '^-----BEGIN PRIVATE KEY-----$'; then
+        echo "FAIL: Decrypted key from ${asc_pass_prefix}-private-key is missing or not a valid PEM private key." >&2
+        exit 2
+    fi
+    auth_args=(
+        -authenticationKeyPath "$ephemeral_key_file"
+        -authenticationKeyID "$asc_key_id"
+        -authenticationKeyIssuerID "$asc_issuer_id"
+    )
+elif [ "$asc_set_count" -eq 3 ]; then
     resolved_key_path="$(resolve_realpath "$ASC_KEY_PATH")" || exit 2
     case "$resolved_key_path" in
         "$repo_root"/*|"$repo_root")
@@ -159,6 +230,10 @@ fi
 backdrop_count=$(find "$app_bundle" -maxdepth 2 -name 'backdrop-*.png' | wc -l | tr -d ' ')
 if [ "$backdrop_count" -lt 3 ]; then
     echo "FAIL: Expected 3 bundled backdrop PNGs, found $backdrop_count" >&2
+    exit 1
+fi
+if [ ! -f "$app_bundle/curated_campaign.json" ]; then
+    echo "FAIL: Missing curated_campaign.json in archived app bundle" >&2
     exit 1
 fi
 
