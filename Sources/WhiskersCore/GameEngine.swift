@@ -34,6 +34,8 @@ public struct GameEngine: Equatable, Sendable {
     public private(set) var equippedBooster: BoosterKind?
     public private(set) var cameraTopRow: Double
     public private(set) var shotsFired: Int
+    public private(set) var remainingShots: Int
+    public private(set) var bonusShotsAwarded: Int
     public private(set) var shotsUntilCeilingDrop: Int
     public private(set) var missesUntilRowPush: Int
     public private(set) var poppedCount: Int
@@ -107,9 +109,17 @@ public struct GameEngine: Equatable, Sendable {
         return coords.count
     }
 
+    public var ceilingDropInterval: Int? {
+        stageDefinition?.ceilingDropInterval
+    }
+
     public var remainingShotBudget: Int? {
-        guard case let .shotLimit(maxShots) = stageObjective else { return nil }
-        return max(0, maxShots - shotsFired)
+        switch mode {
+        case .puzzle, .daily:
+            return remainingShots
+        case .endless:
+            return nil
+        }
     }
 
     public var objectiveSummary: String {
@@ -119,9 +129,11 @@ public struct GameEngine: Equatable, Sendable {
         case let .rescueLanterns(coords):
             let freed = coords.count - remainingLanternCoords.count
             return "Lanterns freed: \(freed)/\(coords.count)"
-        case let .shotLimit(maxShots):
-            let left = max(0, maxShots - shotsFired)
-            return "Zen shots left: \(left)"
+        case .shotLimit:
+            return "Zen shots left: \(remainingShots)"
+        case .clearTopRow:
+            let left = grid.cells.keys.filter { $0.row == 0 }.count
+            return "Crown bubbles left: \(left)"
         }
     }
 
@@ -204,7 +216,9 @@ public struct GameEngine: Equatable, Sendable {
             self.cameraTopRow = 0.0
         }
         self.shotsFired = 0
-        self.shotsUntilCeilingDrop = stage.shotsPerCeilingDrop + (companionTrait == .extraCeilingShot ? 1 : 0)
+        self.bonusShotsAwarded = 0
+        self.remainingShots = stage.shotBudget + (companionTrait == .extraCeilingShot ? 2 : 0)
+        self.shotsUntilCeilingDrop = (stage.ceilingDropInterval ?? stage.shotsPerCeilingDrop) + (companionTrait == .extraCeilingShot ? 1 : 0)
         self.missesUntilRowPush = 0
         self.poppedCount = 0
         self.droppedCount = 0
@@ -248,6 +262,8 @@ public struct GameEngine: Equatable, Sendable {
         self.equippedBooster = nil
         self.cameraTopRow = 0.0
         self.shotsFired = 0
+        self.bonusShotsAwarded = 0
+        self.remainingShots = 0
         self.shotsUntilCeilingDrop = 0
         self.missesUntilRowPush = Self.endlessMissesPerRowPush
         self.poppedCount = 0
@@ -309,7 +325,9 @@ public struct GameEngine: Equatable, Sendable {
             remainingLanternCoords: remainingLanternCoords.sorted(),
             superBeamAvailable: superBeamAvailable,
             equippedBooster: equippedBooster,
-            cameraTopRow: cameraTopRow
+            cameraTopRow: cameraTopRow,
+            shotsRemaining: remainingShotBudget,
+            bonusShotsAwarded: bonusShotsAwarded
         )
     }
 
@@ -355,6 +373,15 @@ public struct GameEngine: Equatable, Sendable {
             : 0.0
         self.cameraTopRow = alignedCamera
         self.shotsFired = snapshot.shotsFired
+        self.bonusShotsAwarded = snapshot.bonusShotsAwarded
+        if let savedRemaining = snapshot.shotsRemaining {
+            self.remainingShots = savedRemaining
+        } else if let stage = self.stageDefinition {
+            let traitBonus = (snapshot.companionTrait == .extraCeilingShot) ? 2 : 0
+            self.remainingShots = max(0, stage.shotBudget + traitBonus + snapshot.bonusShotsAwarded - snapshot.shotsFired)
+        } else {
+            self.remainingShots = 0
+        }
         self.shotsUntilCeilingDrop = snapshot.shotsUntilCeilingDrop
         self.missesUntilRowPush = snapshot.missesUntilRowPush
         self.poppedCount = snapshot.poppedCount
@@ -396,7 +423,7 @@ public struct GameEngine: Equatable, Sendable {
             grid: grid,
             origin: worldLauncherOrigin,
             angleRadians: aimAngleRadians,
-            maxBounces: 1,
+            maxBounces: 2,
             piercing: currentBubble == .fireball,
             bubbleKind: currentBubble == .fireball ? nil : currentBubble,
             cameraTopRow: cameraTopRow
@@ -451,6 +478,12 @@ public struct GameEngine: Equatable, Sendable {
             activeProjectile = nil
             status = .firing
             shotsFired += 1
+            switch mode {
+            case .puzzle, .daily:
+                remainingShots = max(0, remainingShots - 1)
+            case .endless:
+                break
+            }
             return true
         }
         let velocity = Ballistics.velocity(forAngleRadians: aimAngleRadians)
@@ -461,6 +494,12 @@ public struct GameEngine: Equatable, Sendable {
         )
         status = .firing
         shotsFired += 1
+        switch mode {
+        case .puzzle, .daily:
+            remainingShots = max(0, remainingShots - 1)
+        case .endless:
+            break
+        }
         return true
     }
 
@@ -855,13 +894,19 @@ public struct GameEngine: Equatable, Sendable {
 
         var ceilingDropped = false
         var endlessRowPushed = false
+        var remainingShotBonus = 0
+        var finaleShotCount = 0
+        var finaleBucketHits: [Int] = []
 
         let objectiveCleared: Bool
         switch mode {
         case .puzzle, .daily:
-            if case .rescueLanterns = stageObjective {
+            switch stageObjective {
+            case .rescueLanterns:
                 objectiveCleared = remainingLanternCoords.isEmpty || grid.cells.isEmpty
-            } else {
+            case .clearTopRow:
+                objectiveCleared = !grid.cells.keys.contains(where: { $0.row == 0 }) || grid.cells.isEmpty
+            case .clearAll, .shotLimit:
                 objectiveCleared = grid.cells.isEmpty
             }
         case .endless:
@@ -871,10 +916,21 @@ public struct GameEngine: Equatable, Sendable {
         if objectiveCleared {
             switch mode {
             case .puzzle, .daily:
-                if let stage = stageDefinition {
-                    let savedShots = max(0, stage.parShots - shotsFired)
-                    score += 500 + savedShots * 50
+                finaleShotCount = max(0, remainingShots)
+                var finaleBasketSum = 0
+                for _ in 0..<finaleShotCount {
+                    let bIdx = rng.nextInt(upperBound: HexGrid.bucketCount)
+                    finaleBucketHits.append(bIdx)
+                    let baseBucket = HexGrid.bucketValues[bIdx]
+                    if bIdx == 2 && companionTrait == .wideCenterBucket {
+                        finaleBasketSum += Int((Double(baseBucket) * 1.25).rounded())
+                    } else {
+                        finaleBasketSum += baseBucket
+                    }
                 }
+                remainingShotBonus = finaleShotCount * 500 + finaleBasketSum
+                score += remainingShotBonus
+                remainingShots = 0
                 updateCameraAfterShot()
                 status = .won
             case .endless:
@@ -892,17 +948,15 @@ public struct GameEngine: Equatable, Sendable {
             var outOfShots = false
             switch mode {
             case .puzzle, .daily:
-                if case let .shotLimit(maxShots) = stageObjective {
-                    // Calm Zen Shot-Limit stages never drop the ceiling; player wins by clearing within maxShots.
-                    if shotsFired >= maxShots {
-                        outOfShots = true
-                    }
-                } else {
+                if remainingShots <= 0 {
+                    outOfShots = true
+                }
+                if let interval = stageDefinition?.ceilingDropInterval {
                     shotsUntilCeilingDrop -= 1
                     if shotsUntilCeilingDrop <= 0 {
                         grid.ceilingDropOffset += 1
                         ceilingDropped = true
-                        shotsUntilCeilingDrop = stageDefinition?.shotsPerCeilingDrop ?? 8
+                        shotsUntilCeilingDrop = interval
                     }
                 }
             case .endless:
@@ -961,6 +1015,9 @@ public struct GameEngine: Equatable, Sendable {
             comboCount: comboCount,
             ceilingDropped: ceilingDropped,
             endlessRowPushed: endlessRowPushed,
+            remainingShotBonus: remainingShotBonus,
+            finaleShotCount: finaleShotCount,
+            finaleBucketHits: finaleBucketHits,
             statusAfterShot: status
         )
     }
@@ -1073,20 +1130,22 @@ public struct GameEngine: Equatable, Sendable {
         return row
     }
 
-    /// Projected star rating for the live HUD efficiency gauge (and final star count on win).
+    /// Projected score-based star rating for the live HUD liquid star bar.
     public func projectedStarsForPuzzle() -> Int {
-        guard let stage = stageDefinition else { return 0 }
-        if shotsFired <= stage.parShots {
+        guard let stage = stageDefinition, stage.starThresholds.count == 3 else { return 0 }
+        if score >= stage.starThresholds[2] {
             return 3
-        } else if shotsFired <= stage.parShots + 5 {
+        } else if score >= stage.starThresholds[1] {
             return 2
+        } else if score >= stage.starThresholds[0] {
+            return 1
         }
-        return 1
+        return 0
     }
 
     public func starsForCurrentPuzzle() -> Int {
         guard status == .won else { return 0 }
-        return projectedStarsForPuzzle()
+        return max(1, projectedStarsForPuzzle())
     }
 
     public static func dropBonus(forDroppedCount count: Int) -> Int {

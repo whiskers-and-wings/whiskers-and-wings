@@ -23,7 +23,7 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
 
     public var summary: String {
         switch self {
-        case .extraCeilingShot: return "+1 extra shot before the first ceiling drop each stage"
+        case .extraCeilingShot: return "+2 bonus shots each stage (+1 shot before first drop on ceiling levels)"
         case .fasterFireball: return "Beam charges in 14 cleared bubbles instead of 18"
         case .bankShotMastery: return "+25% extra score bonus on bank-shot matches"
         case .avalancheBonus: return "+15% extra floating-drop avalanche points"
@@ -34,7 +34,7 @@ public enum CompanionTrait: String, CaseIterable, Codable, Hashable, Sendable {
 
     public var shortBadge: String {
         switch self {
-        case .extraCeilingShot: return "+1 Ceiling Shot"
+        case .extraCeilingShot: return "+2 Bonus Shots"
         case .fasterFireball: return "14-Bubble Beam"
         case .bankShotMastery: return "+25% Bank Bonus"
         case .avalancheBonus: return "+15% Drop Bonus"

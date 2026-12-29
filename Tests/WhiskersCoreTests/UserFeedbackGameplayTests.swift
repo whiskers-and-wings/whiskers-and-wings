@@ -415,7 +415,8 @@ final class UserFeedbackGameplayTests: XCTestCase {
             parShots: 30,
             layout: layout,
             palette: [.red, .blue, .green, .yellow],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 2
         )
 
         var engine = GameEngine(customStage: stage, seed: 404, initialBubble: .color(.red))
@@ -460,7 +461,8 @@ final class UserFeedbackGameplayTests: XCTestCase {
             parShots: 30,
             layout: nearDangerLayout,
             palette: [.red, .blue, .green, .yellow],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 1
         )
         var dangerEngine = GameEngine(customStage: dangerStage, seed: 405, initialBubble: .color(.red))
         let startCamera = dangerEngine.cameraTopRow // 22 - 9 = 13.0 (danger threshold = 28.0)
@@ -545,7 +547,8 @@ final class UserFeedbackGameplayTests: XCTestCase {
             parShots: 30,
             layout: layout,
             palette: [.red, .green],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 2
         )
 
         var engine = GameEngine(customStage: stage, seed: 707, initialBubble: .color(.red))

@@ -233,6 +233,7 @@ struct WorldSelectView: View {
         case .clearAll: return "sparkles"
         case .rescueLanterns: return "sun.max.fill"
         case .shotLimit: return "leaf.fill"
+        case .clearTopRow: return "crown.fill"
         }
     }
 

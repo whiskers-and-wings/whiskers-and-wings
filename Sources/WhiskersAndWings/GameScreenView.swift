@@ -17,6 +17,7 @@ struct GameScreenView: View {
     @FocusState private var isBoardFocused: Bool
     @FocusState private var isModalFocused: Bool
     @State private var pendingAction: PendingDestructiveAction?
+    @State private var revealedWinStars: Int = 0
 
     private var increaseContrast: Bool {
         colorSchemeContrast == .increased
@@ -28,7 +29,7 @@ struct GameScreenView: View {
 
     private var hasModal: Bool {
         appState.isPaused
-            || appState.engine.status == .won
+            || (appState.engine.status == .won && appState.showWinOverlay)
             || appState.engine.status == .lost
             || pendingAction != nil
     }
@@ -123,7 +124,7 @@ struct GameScreenView: View {
 
                 if appState.isPaused && appState.engine.status != .won && appState.engine.status != .lost {
                     pauseOverlay
-                } else if appState.engine.status == .won {
+                } else if appState.engine.status == .won && appState.showWinOverlay {
                     winOverlay
                 } else if appState.engine.status == .lost {
                     lossOverlay
@@ -201,6 +202,10 @@ struct GameScreenView: View {
                 return .handled
             }
             if appState.engine.status == .won {
+                if !appState.showWinOverlay {
+                    appState.skipWinFinale()
+                    return .handled
+                }
                 if case let .puzzle(stageId) = appState.engine.mode {
                     if stageId < 30 {
                         appState.advanceToNextStage()
@@ -408,41 +413,51 @@ struct GameScreenView: View {
         .padding(.horizontal, 6)
     }
 
-    /// Live 3-Star Efficiency Gauge (#11) showing shot efficiency vs stage par.
+    /// Bubble Pop-style live score-to-stars liquid progress bar using `starThresholds`.
     private func starEfficiencyBar(stage: StageDefinition) -> some View {
         let projected = appState.engine.projectedStarsForPuzzle()
-        let shots = appState.engine.shotsFired
-        let maxGaugeShots = max(1, stage.parShots + 8)
-        let remainingFraction = max(0.08, min(1.0, 1.0 - Double(shots) / Double(maxGaugeShots)))
+        let score = appState.engine.score
+        let t1 = max(1, stage.starThresholds.first ?? 1000)
+        let t2 = max(t1 + 1, stage.starThresholds.count > 1 ? stage.starThresholds[1] : 2500)
+        let t3 = max(t2 + 1, stage.starThresholds.count > 2 ? stage.starThresholds[2] : 5000)
+        let fillFraction = min(1.0, max(0.0, Double(score) / Double(t3)))
+        let p1 = min(0.95, Double(t1) / Double(t3))
+        let p2 = min(0.95, Double(t2) / Double(t3))
         let accent = BubblePalette.worldTextAccent(for: stage.world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
 
         return HStack(spacing: 10) {
-            HStack(spacing: 3) {
-                ForEach(0..<3, id: \.self) { idx in
-                    Image(systemName: idx < projected ? "star.fill" : "star")
-                        .font(.caption2)
-                        .foregroundStyle(idx < projected ? highlightText : Color.secondary.opacity(0.45))
-                }
-            }
-
             GeometryReader { geo in
+                let barW = max(1, geo.size.width)
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10))
+                        .frame(height: 8)
                     Capsule()
-                        .fill(projected == 3 ? highlightText : (projected == 2 ? accent : Color.secondary))
-                        .frame(width: geo.size.width * remainingFraction)
+                        .fill(
+                            LinearGradient(
+                                colors: [accent, BubblePalette.superBeamGold],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: barW * fillFraction, height: 8)
+                    ForEach([(p1, 1), (p2, 2), (1.0, 3)], id: \.1) { frac, idx in
+                        Image(systemName: idx <= projected ? "star.fill" : "star")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(idx <= projected ? BubblePalette.superBeamGold : Color.secondary.opacity(0.55))
+                            .position(x: barW * frac, y: 7)
+                    }
                 }
             }
-            .frame(height: 6)
+            .frame(height: 14)
 
-            Text("Par \(shots)/\(stage.parShots)")
+            Text("\(score)/\(t3)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Efficiency: \(projected) stars projected, \(shots) of \(stage.parShots) par shots")
+        .accessibilityLabel("Score progress: \(projected) of 3 stars, \(score) of \(t3) points")
     }
 
     private var modeTitle: String {
@@ -460,17 +475,21 @@ struct GameScreenView: View {
     private var pressureSubtitle: String {
         switch appState.engine.mode {
         case .puzzle, .daily:
+            let shotsLeft = appState.engine.remainingShots
+            let ceilingNote = appState.engine.ceilingDropInterval != nil
+                ? " · Ceiling in \(appState.engine.shotsUntilCeilingDrop)"
+                : ""
             switch appState.engine.stageObjective {
             case .clearAll:
-                let n = appState.engine.shotsUntilCeilingDrop
-                return n == 1 ? "Ceiling drops next shot!" : "Ceiling in \(n) shots"
+                return "\(shotsLeft) shot\(shotsLeft == 1 ? "" : "s") left\(ceilingNote)"
             case let .rescueLanterns(coords):
                 let freed = coords.count - appState.engine.remainingLanternCoords.count
-                let n = appState.engine.shotsUntilCeilingDrop
-                return "Lanterns \(freed)/\(coords.count) · Ceiling in \(n)"
-            case let .shotLimit(maxShots):
-                let left = max(0, maxShots - appState.engine.shotsFired)
-                return "Zen · \(left) shot\(left == 1 ? "" : "s") left"
+                return "Lanterns \(freed)/\(coords.count) · \(shotsLeft) shots\(ceilingNote)"
+            case .shotLimit:
+                return "Zen · \(shotsLeft) shot\(shotsLeft == 1 ? "" : "s") left"
+            case .clearTopRow:
+                let left = appState.engine.grid.cells.keys.filter { $0.row == 0 }.count
+                return "Crown \(left) left · \(shotsLeft) shots\(ceilingNote)"
             }
         case .endless:
             let n = appState.engine.missesUntilRowPush
@@ -481,10 +500,11 @@ struct GameScreenView: View {
     private var isPressureUrgent: Bool {
         switch appState.engine.mode {
         case .puzzle, .daily:
-            if let budget = appState.engine.remainingShotBudget {
-                return budget <= 3
+            if appState.engine.remainingShots <= 5 { return true }
+            if appState.engine.ceilingDropInterval != nil {
+                return appState.engine.shotsUntilCeilingDrop <= 1
             }
-            return appState.engine.shotsUntilCeilingDrop <= 1
+            return false
         case .endless: return appState.engine.missesUntilRowPush <= 1
         }
     }
@@ -763,13 +783,28 @@ struct GameScreenView: View {
         let detailsContent = VStack(spacing: 12) {
             HStack(spacing: 8) {
                 ForEach(0..<3, id: \.self) { index in
-                    Image(systemName: index < stars ? "star.fill" : "star")
+                    let lit = index < (reduceMotion ? stars : revealedWinStars)
+                    Image(systemName: lit ? "star.fill" : "star")
                         .font(.title)
-                        .foregroundStyle(index < stars ? highlightText : Color.secondary.opacity(0.45))
+                        .scaleEffect(lit ? 1.0 : 0.72)
+                        .foregroundStyle(lit ? highlightText : Color.secondary.opacity(0.45))
+                        .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.52), value: revealedWinStars)
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(stars) out of 3 stars")
+            .onAppear {
+                if reduceMotion {
+                    revealedWinStars = stars
+                } else {
+                    revealedWinStars = 0
+                    for step in 1...stars {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Double(step - 1) * 0.26) {
+                            revealedWinStars = step
+                        }
+                    }
+                }
+            }
 
             Text("Score \(appState.engine.score) · \(appState.engine.shotsFired) shots")
                 .font(.subheadline)

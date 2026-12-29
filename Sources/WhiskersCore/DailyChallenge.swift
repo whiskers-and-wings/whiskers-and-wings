@@ -103,7 +103,9 @@ public enum DailyChallenge {
             parShots: 36,
             initialParity: 0,
             layout: grid.cells,
-            palette: palette
+            palette: palette,
+            shotBudget: 36,
+            ceilingDropInterval: nil
         )
     }
 }

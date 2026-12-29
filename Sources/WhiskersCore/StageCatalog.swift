@@ -27,6 +27,9 @@ public enum StageCatalog {
         specialProbability: Double,
         parShots: Int,
         objective: StageObjective = .clearAll,
+        shotBudget: Int? = nil,
+        ceilingDropInterval: Int? = nil,
+        starThresholds: [Int]? = nil,
         rows: [String]
     ) -> StageDefinition {
         var layout: [HexCoord: BubbleKind] = [:]
@@ -90,7 +93,10 @@ public enum StageCatalog {
             initialParity: 0,
             layout: layout,
             palette: palette,
-            objective: objective
+            objective: objective,
+            shotBudget: shotBudget,
+            ceilingDropInterval: ceilingDropInterval,
+            starThresholds: starThresholds
         )
     }
 
@@ -576,6 +582,7 @@ public enum StageCatalog {
                 id: 19, world: .sunlitCatLoft, name: "Moonlit Sill",
                 shotsPerCeilingDrop: 7, allowSpecials: true, specialProbability: 0.12, parShots: 41,
                 objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 0), HexCoord(row: 0, col: 5), HexCoord(row: 0, col: 10)]),
+                ceilingDropInterval: 8,
                 rows: [
                     "RRYYBBGGRRY",
                     "#YYBBGGRR#",
@@ -811,6 +818,7 @@ public enum StageCatalog {
             makeStage(
                 id: 27, world: .songbirdCanopy, name: "Wind Chime",
                 shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.14, parShots: 45,
+                ceilingDropInterval: 8,
                 rows: [
                     "RRPPBBGGRRP",
                     "#P#B#G#R#P",
@@ -871,6 +879,7 @@ public enum StageCatalog {
                 id: 29, world: .songbirdCanopy, name: "Twilight Wing",
                 shotsPerCeilingDrop: 6, allowSpecials: true, specialProbability: 0.15, parShots: 47,
                 objective: .rescueLanterns(coords: [HexCoord(row: 0, col: 0), HexCoord(row: 1, col: 4), HexCoord(row: 0, col: 10)]),
+                ceilingDropInterval: 8,
                 rows: [
                     "PP#######PP",
                     "P#OOYYYOO#",

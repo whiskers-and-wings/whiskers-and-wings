@@ -71,7 +71,7 @@ final class StageCatalogTests: XCTestCase {
     func testClearAllAndZenStagesHaveNoPermanentlyAnchoredRowZeroStones() {
         for stage in StageCatalog.stages {
             switch stage.objective {
-            case .clearAll, .shotLimit:
+            case .clearAll, .shotLimit, .clearTopRow:
                 let rowZeroStones = stage.layout.filter { $0.key.row == 0 && $0.value == .stone }
                 XCTAssertTrue(
                     rowZeroStones.isEmpty,

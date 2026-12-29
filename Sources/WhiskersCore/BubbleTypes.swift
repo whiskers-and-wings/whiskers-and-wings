@@ -214,14 +214,22 @@ public enum StageObjective: Equatable, Hashable, Codable, Sendable {
     case clearAll
     case rescueLanterns(coords: Set<HexCoord>)
     case shotLimit(maxShots: Int)
+    case clearTopRow
 
     public var badgeTitle: String {
         switch self {
         case .clearAll: return "Clear Board"
         case let .rescueLanterns(coords): return "Free \(coords.count) Lantern\(coords.count == 1 ? "" : "s")"
         case let .shotLimit(maxShots): return "Zen · \(maxShots) Shots"
+        case .clearTopRow: return "Clear Top Row"
         }
     }
+}
+
+public enum PackMilestoneChoice: String, CaseIterable, Codable, Hashable, Sendable {
+    case unasked
+    case alwaysAskOnPackEnd
+    case neverAsk
 }
 
 public enum MechanicTip: String, CaseIterable, Codable, Hashable, Sendable {
@@ -296,6 +304,8 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
     public let superBeamAvailable: Bool
     public let equippedBooster: BoosterKind?
     public let cameraTopRow: Double
+    public let shotsRemaining: Int?
+    public let bonusShotsAwarded: Int
 
     public init(
         mode: GameMode,
@@ -320,7 +330,9 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         remainingLanternCoords: [HexCoord],
         superBeamAvailable: Bool = false,
         equippedBooster: BoosterKind? = nil,
-        cameraTopRow: Double = 0.0
+        cameraTopRow: Double = 0.0,
+        shotsRemaining: Int? = nil,
+        bonusShotsAwarded: Int = 0
     ) {
         self.mode = mode
         self.endlessWorld = endlessWorld
@@ -345,6 +357,8 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.superBeamAvailable = superBeamAvailable
         self.equippedBooster = equippedBooster
         self.cameraTopRow = (cameraTopRow.isFinite && cameraTopRow >= 0.0) ? cameraTopRow : 0.0
+        self.shotsRemaining = shotsRemaining.map { max(0, $0) }
+        self.bonusShotsAwarded = max(0, bonusShotsAwarded)
     }
 
     public init(from decoder: Decoder) throws {
@@ -372,6 +386,24 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
         self.superBeamAvailable = (try? c.decodeIfPresent(Bool.self, forKey: .superBeamAvailable)) ?? false
         self.equippedBooster = try? c.decodeIfPresent(BoosterKind.self, forKey: .equippedBooster)
         self.cameraTopRow = (try? c.decodeIfPresent(Double.self, forKey: .cameraTopRow)) ?? 0.0
+        let decodedBonus = max(0, (try? c.decodeIfPresent(Int.self, forKey: .bonusShotsAwarded)) ?? 0)
+        self.bonusShotsAwarded = decodedBonus
+        if let explicitRemaining = try? c.decodeIfPresent(Int.self, forKey: .shotsRemaining) {
+            self.shotsRemaining = max(0, explicitRemaining)
+        } else {
+            switch self.mode {
+            case let .puzzle(stageId):
+                let budget = StageCatalog.stage(id: stageId)?.shotBudget ?? 0
+                let traitBonus = (self.companionTrait == .extraCeilingShot) ? 2 : 0
+                self.shotsRemaining = max(0, budget + traitBonus + decodedBonus - self.shotsFired)
+            case let .daily(dateKey, _):
+                let budget = DailyChallenge.stage(forDateKey: dateKey).shotBudget
+                let traitBonus = (self.companionTrait == .extraCeilingShot) ? 2 : 0
+                self.shotsRemaining = max(0, budget + traitBonus + decodedBonus - self.shotsFired)
+            case .endless:
+                self.shotsRemaining = nil
+            }
+        }
     }
 
     public var resumeLabel: String {
@@ -463,16 +495,25 @@ public struct SavedRunSnapshot: Equatable, Codable, Sendable {
             guard let stage = StageCatalog.stage(id: stageId) else { return nil }
             switch stage.objective {
             case let .shotLimit(maxShots):
-                guard decoded.shotsFired < maxShots else { return nil }
+                let budget = decoded.shotsRemaining ?? max(0, maxShots - decoded.shotsFired)
+                guard decoded.shotsFired < maxShots || budget > 0 else { return nil }
             case .rescueLanterns:
                 guard !decoded.remainingLanternCoords.isEmpty,
                       decoded.remainingLanternCoords.allSatisfy({ decoded.grid.cells[$0] != nil })
                 else { return nil }
+            case .clearTopRow:
+                guard decoded.grid.cells.keys.contains(where: { $0.row == 0 }) else { return nil }
             case .clearAll:
                 break
             }
+            if let remaining = decoded.shotsRemaining, remaining <= 0 {
+                return nil
+            }
         case let .daily(dateKey, _):
             if let todayDateKey, dateKey != todayDateKey {
+                return nil
+            }
+            if let remaining = decoded.shotsRemaining, remaining <= 0 {
                 return nil
             }
         case .endless:
@@ -495,6 +536,9 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
     public let layout: [HexCoord: BubbleKind]
     public let palette: [BubbleColor]
     public let objective: StageObjective
+    public let shotBudget: Int
+    public let ceilingDropInterval: Int?
+    public let starThresholds: [Int]
 
     public init(
         id: Int,
@@ -508,7 +552,10 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
         initialParity: Int = 0,
         layout: [HexCoord: BubbleKind],
         palette: [BubbleColor],
-        objective: StageObjective = .clearAll
+        objective: StageObjective = .clearAll,
+        shotBudget: Int? = nil,
+        ceilingDropInterval: Int? = nil,
+        starThresholds: [Int]? = nil
     ) {
         self.id = id
         self.world = world
@@ -522,6 +569,23 @@ public struct StageDefinition: Equatable, Sendable, Identifiable {
         self.layout = layout
         self.palette = palette
         self.objective = objective
+        if let explicitBudget = shotBudget {
+            self.shotBudget = max(1, explicitBudget)
+        } else if case let .shotLimit(maxShots) = objective {
+            self.shotBudget = max(1, maxShots)
+        } else {
+            self.shotBudget = max(16, parShots + 8)
+        }
+        self.ceilingDropInterval = ceilingDropInterval.map { max(1, $0) }
+        if let explicitStars = starThresholds, explicitStars.count == 3 {
+            self.starThresholds = explicitStars
+        } else {
+            let count = max(10, layout.count)
+            let s1 = ((max(1000, count * 12) + 99) / 100) * 100
+            let s2 = max(s1 + 1000, ((max(2800, count * 32) + 99) / 100) * 100)
+            let s3 = max(s2 + 1200, ((max(5000, count * 55) + 99) / 100) * 100)
+            self.starThresholds = [s1, s2, s3]
+        }
     }
 }
 
@@ -606,6 +670,9 @@ public struct ShotResolution: Equatable, Sendable {
     public let comboCount: Int
     public let ceilingDropped: Bool
     public let endlessRowPushed: Bool
+    public let remainingShotBonus: Int
+    public let finaleShotCount: Int
+    public let finaleBucketHits: [Int]
     public let statusAfterShot: GameStatus
 
     public init(
@@ -632,6 +699,9 @@ public struct ShotResolution: Equatable, Sendable {
         comboCount: Int,
         ceilingDropped: Bool,
         endlessRowPushed: Bool,
+        remainingShotBonus: Int = 0,
+        finaleShotCount: Int = 0,
+        finaleBucketHits: [Int] = [],
         statusAfterShot: GameStatus
     ) {
         self.snappedCoord = snappedCoord
@@ -657,6 +727,9 @@ public struct ShotResolution: Equatable, Sendable {
         self.comboCount = comboCount
         self.ceilingDropped = ceilingDropped
         self.endlessRowPushed = endlessRowPushed
+        self.remainingShotBonus = remainingShotBonus
+        self.finaleShotCount = finaleShotCount
+        self.finaleBucketHits = finaleBucketHits
         self.statusAfterShot = statusAfterShot
     }
 }
@@ -684,6 +757,8 @@ public struct GamePreferences: Equatable, Codable, Sendable {
     public var colorblindMode: ColorblindSymbolMode
     public var unlockAllStages: Bool
     public var companionPerksEnabled: Bool
+    public var adaptiveAssistsEnabled: Bool
+    public var packMilestoneChoice: PackMilestoneChoice
 
     public init(
         soundEnabled: Bool = true,
@@ -691,7 +766,9 @@ public struct GamePreferences: Equatable, Codable, Sendable {
         hapticsEnabled: Bool = true,
         colorblindMode: ColorblindSymbolMode = .subtle,
         unlockAllStages: Bool = false,
-        companionPerksEnabled: Bool = true
+        companionPerksEnabled: Bool = true,
+        adaptiveAssistsEnabled: Bool = true,
+        packMilestoneChoice: PackMilestoneChoice = .unasked
     ) {
         self.soundEnabled = soundEnabled
         self.ambientEnabled = ambientEnabled
@@ -699,6 +776,8 @@ public struct GamePreferences: Equatable, Codable, Sendable {
         self.colorblindMode = colorblindMode
         self.unlockAllStages = unlockAllStages
         self.companionPerksEnabled = companionPerksEnabled
+        self.adaptiveAssistsEnabled = adaptiveAssistsEnabled
+        self.packMilestoneChoice = packMilestoneChoice
     }
 
     public init(from decoder: Decoder) throws {
@@ -709,6 +788,8 @@ public struct GamePreferences: Equatable, Codable, Sendable {
         self.colorblindMode = (try? c.decodeIfPresent(ColorblindSymbolMode.self, forKey: .colorblindMode)) ?? .subtle
         self.unlockAllStages = (try? c.decodeIfPresent(Bool.self, forKey: .unlockAllStages)) ?? false
         self.companionPerksEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .companionPerksEnabled)) ?? true
+        self.adaptiveAssistsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .adaptiveAssistsEnabled)) ?? true
+        self.packMilestoneChoice = (try? c.decodeIfPresent(PackMilestoneChoice.self, forKey: .packMilestoneChoice)) ?? .unasked
     }
 
     public func encode() -> Data {

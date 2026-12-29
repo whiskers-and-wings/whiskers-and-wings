@@ -222,7 +222,8 @@ final class HexGridAndRulesTests: XCTestCase {
                 HexCoord(row: 0, col: 10): .color(.red),
             ],
             palette: [.red, .blue, .green, .yellow],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 4
         )
         var engine = GameEngine(customStage: stage, seed: 42, initialBubble: .color(.red))
         XCTAssertEqual(engine.shotsUntilCeilingDrop, 4)
@@ -468,7 +469,8 @@ final class HexGridAndRulesTests: XCTestCase {
             parShots: 10,
             layout: verticalColumn,
             palette: [.red, .blue, .green],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 1
         )
         var directEngine = GameEngine(customStage: directStage, seed: 5, initialBubble: .color(.red))
         directEngine.setAimAngle(.pi * 0.5)
@@ -497,7 +499,8 @@ final class HexGridAndRulesTests: XCTestCase {
             parShots: 10,
             layout: verticalColumn,
             palette: [.red, .blue, .green],
-            objective: .clearAll
+            objective: .clearAll,
+            ceilingDropInterval: 1
         )
         var dropEngine = GameEngine(customStage: dropStage, seed: 6, initialBubble: .color(.red))
         // Fire to the far left ceiling (row 0) so the shot itself snaps high up, while the ceiling drop pushes row 22 to dangerRow 23.

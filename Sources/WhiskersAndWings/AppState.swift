@@ -150,6 +150,37 @@ struct VictoryConfettiEffect: Identifiable {
     let duration: Double = 2.6
 }
 
+struct FinaleFireworkBubble: Identifiable {
+    let id = UUID()
+    var position: Point2D
+    var vx: Double
+    var vy: Double
+    let color: Color
+    let bucketIndex: Int
+    var releaseDelay: Double
+    var burstAtAge: Double
+    var hasLaunched: Bool = false
+    var hasBurst: Bool = false
+    var age: Double = 0
+    let duration: Double = 1.15
+}
+
+struct StarFlyEffect: Identifiable {
+    let id = UUID()
+    let startPoint: Point2D
+    let targetPoint: Point2D
+    let starIndex: Int
+    var age: Double = 0
+    let duration: Double = 0.65
+}
+
+struct TrailSegment: Identifiable {
+    let id = UUID()
+    let point: Point2D
+    var age: Double = 0
+    let duration: Double = 0.14
+}
+
 public enum PendingRunStart: Equatable {
     case nextPuzzle
     case puzzle(stageId: Int)
@@ -212,13 +243,34 @@ public final class AppState: ObservableObject {
     var lightningBeams: [LightningBeamEffect] = []
     var bucketFlashes: [BucketFlashEffect] = []
     var victoryConfetti: [VictoryConfettiEffect] = []
+    var finaleBubbles: [FinaleFireworkBubble] = []
+    var starFlyEffects: [StarFlyEffect] = []
+    var projectileTrail: [TrailSegment] = []
     var shakeTimeRemaining: Double = 0
     public var displayCameraTopRow: Double = 0.0
     var beamReadyPulseRemaining: Double = 0
     var reduceMotionEnabled: Bool = false
+    var swapAnimElapsed: Double = -1.0
+    var swapAnimDuration: Double = 0.18
+    var swapFromCurrent: BubbleKind?
+    var swapFromNext: BubbleKind?
+    var reloadAnimElapsed: Double = -1.0
+    var reloadAnimDuration: Double = 0.15
+    var launcherRecoilElapsed: Double = -1.0
+    var launcherRecoilDuration: Double = 0.14
+    var openingPanElapsed: Double = -1.0
+    var openingPanDuration: Double = 1.2
+    var openingPanTargetTopRow: Double = 0.0
+    var objectivePillRemaining: Double = 0.0
+    var stageClearBannerRemaining: Double = 0.0
+    private var winFinaleCountdown: Double = 0.0
+    private var lastProjectedStars: Int = 0
+    private var finaleRemainingToDisplay: Int = 0
 
     @Published public private(set) var isBeamReadyPulsing: Bool = false
     @Published public private(set) var isSimulatingEffects: Bool = false
+    @Published public private(set) var showWinOverlay: Bool = false
+    @Published public private(set) var displayedWinFinaleShots: Int? = nil
 
     private static let maxPopBursts = 28
     private static let maxScoreCallouts = 18
@@ -260,6 +312,13 @@ public final class AppState: ObservableObject {
             || beamReadyPulseRemaining > 0
             || companionMoodTimer > 0
             || unlockToastTimer > 0
+            || swapAnimElapsed >= 0
+            || reloadAnimElapsed >= 0
+            || launcherRecoilElapsed >= 0
+            || openingPanElapsed >= 0
+            || objectivePillRemaining > 0
+            || stageClearBannerRemaining > 0
+            || winFinaleCountdown > 0
             || abs(displayCameraTopRow - engine.cameraTopRow) > 1e-4
             || !popBursts.isEmpty
             || !snapRipples.isEmpty
@@ -271,6 +330,9 @@ public final class AppState: ObservableObject {
             || !lightningBeams.isEmpty
             || !bucketFlashes.isEmpty
             || !victoryConfetti.isEmpty
+            || !finaleBubbles.isEmpty
+            || !starFlyEffects.isEmpty
+            || !projectileTrail.isEmpty
     }
 
     func cachedAimGuide() -> AimGuide? {
@@ -467,6 +529,7 @@ public final class AppState: ObservableObject {
         lastUnlockedFact = nil
         lastUnlockedAnimals = []
         resetTransientEffects()
+        lastProjectedStars = engine.projectedStarsForPuzzle()
         refreshBaselineCompanionMood()
         isPaused = false
         screen = .playing
@@ -539,6 +602,8 @@ public final class AppState: ObservableObject {
             queue.append(.rescueLanterns)
         case .shotLimit where !progress.seenMechanicTips.contains(.shotLimit):
             queue.append(.shotLimit)
+        case .clearTopRow:
+            break
         default:
             break
         }
@@ -597,6 +662,7 @@ public final class AppState: ObservableObject {
         lastUnlockedFact = nil
         lastUnlockedAnimals = []
         resetTransientEffects()
+        beginOpeningPanIfTall()
         triggerFirstEncounterTipIfNeeded()
         isPaused = false
         screen = .playing
@@ -620,6 +686,7 @@ public final class AppState: ObservableObject {
         lastUnlockedFact = nil
         lastUnlockedAnimals = []
         resetTransientEffects()
+        beginOpeningPanIfTall()
         triggerFirstEncounterTipIfNeeded()
         isPaused = false
         screen = .playing
@@ -682,11 +749,52 @@ public final class AppState: ObservableObject {
 
     public func swapBubbles() {
         guard !isPaused else { return }
+        let prevCurrent = engine.currentBubble
+        let prevNext = engine.nextBubble
         if engine.swapBubbles() {
+            if !reduceMotionEnabled {
+                swapFromCurrent = prevCurrent
+                swapFromNext = prevNext
+                swapAnimElapsed = 0.0
+            }
             emitSound(.swap)
             setTransientCompanionMood(.swap, duration: 0.75)
             announce("Swapped to \(engine.currentBubble.accessibilityName)")
+            syncSimulationEffectFlags()
         }
+    }
+
+    public func skipOpeningPan() {
+        if openingPanElapsed >= 0 {
+            openingPanElapsed = -1.0
+            displayCameraTopRow = engine.cameraTopRow
+            objectivePillRemaining = 0.0
+            syncSimulationEffectFlags()
+        }
+    }
+
+    public func skipWinFinale() {
+        guard engine.status == .won, !showWinOverlay else { return }
+        finaleBubbles.removeAll()
+        stageClearBannerRemaining = 0.0
+        winFinaleCountdown = 0.0
+        displayedWinFinaleShots = nil
+        showWinOverlay = true
+        syncSimulationEffectFlags()
+    }
+
+    private func beginOpeningPanIfTall() {
+        if !reduceMotionEnabled && engine.cameraTopRow > 0.5 {
+            openingPanTargetTopRow = engine.cameraTopRow
+            displayCameraTopRow = 0.0
+            openingPanElapsed = 0.0
+            objectivePillRemaining = 0.75
+        } else {
+            displayCameraTopRow = engine.cameraTopRow
+            openingPanElapsed = -1.0
+            objectivePillRemaining = engine.stageDefinition != nil ? 0.75 : 0.0
+        }
+        syncSimulationEffectFlags()
     }
 
     public func equipBeam() {
@@ -750,6 +858,7 @@ public final class AppState: ObservableObject {
 
     public func nudgeAim(degrees deltaDegrees: Double) {
         guard !isPaused, engine.status == .ready else { return }
+        skipOpeningPan()
         if displayCameraTopRow != engine.cameraTopRow {
             displayCameraTopRow = engine.cameraTopRow
         }
@@ -761,7 +870,10 @@ public final class AppState: ObservableObject {
     }
 
     public func updateAim(boardPoint: Point2D, isDragging: Bool) {
-        guard !isPaused, engine.status == .ready else { return }
+        guard !isPaused, (engine.status == .ready || engine.status == .firing) else { return }
+        if isDragging {
+            skipOpeningPan()
+        }
         if isDragging && displayCameraTopRow != engine.cameraTopRow {
             displayCameraTopRow = engine.cameraTopRow
         }
@@ -800,6 +912,7 @@ public final class AppState: ObservableObject {
 
     public func fireCurrentBubble() {
         guard !isPaused else { return }
+        skipOpeningPan()
         if activeMechanicTip != nil {
             dismissMechanicTip()
         }
@@ -813,6 +926,11 @@ public final class AppState: ObservableObject {
             aimGuideCache = nil
             activeShotWasFireball = isFireball
             burstCoordsDuringFlight.removeAll()
+            projectileTrail.removeAll()
+            if !reduceMotionEnabled {
+                launcherRecoilElapsed = 0.0
+                reloadAnimElapsed = 0.0
+            }
             if equippedBooster == nil {
                 emitSound(isFireball ? .fireball : .launch)
                 emitHaptic(isFireball ? .fireball : .launch)
@@ -847,6 +965,12 @@ public final class AppState: ObservableObject {
                 emitSound(.bounce)
                 emitHaptic(.bounce)
             }
+            if let proj = engine.activeProjectile {
+                projectileTrail.append(TrailSegment(point: proj.position))
+                if projectileTrail.count > 10 {
+                    projectileTrail.removeFirst(projectileTrail.count - 10)
+                }
+            }
             if let pierced = engine.activeProjectile?.newlyPiercedThisStep, !pierced.isEmpty {
                 for item in pierced {
                     burstCoordsDuringFlight.insert(item.coord)
@@ -872,7 +996,16 @@ public final class AppState: ObservableObject {
         }
 
         let targetTopRow = engine.cameraTopRow
-        if abs(displayCameraTopRow - targetTopRow) > 1e-4 {
+        if openingPanElapsed >= 0 {
+            openingPanElapsed += dt
+            let t = min(1.0, openingPanElapsed / openingPanDuration)
+            let eased = t * t * (3.0 - 2.0 * t)
+            displayCameraTopRow = openingPanTargetTopRow * eased
+            if t >= 1.0 {
+                displayCameraTopRow = targetTopRow
+                openingPanElapsed = -1.0
+            }
+        } else if abs(displayCameraTopRow - targetTopRow) > 1e-4 {
             if reduceMotionEnabled {
                 displayCameraTopRow = targetTopRow
             } else {
@@ -884,6 +1017,110 @@ public final class AppState: ObservableObject {
             }
         } else if displayCameraTopRow != targetTopRow {
             displayCameraTopRow = targetTopRow
+        }
+
+        if objectivePillRemaining > 0 && openingPanElapsed < 0 {
+            objectivePillRemaining = max(0, objectivePillRemaining - dt)
+        }
+
+        if swapAnimElapsed >= 0 {
+            swapAnimElapsed += dt
+            if swapAnimElapsed >= swapAnimDuration {
+                swapAnimElapsed = -1.0
+                swapFromCurrent = nil
+                swapFromNext = nil
+            }
+        }
+
+        if reloadAnimElapsed >= 0 {
+            reloadAnimElapsed += dt
+            if reloadAnimElapsed >= reloadAnimDuration {
+                reloadAnimElapsed = -1.0
+            }
+        }
+
+        if launcherRecoilElapsed >= 0 {
+            launcherRecoilElapsed += dt
+            if launcherRecoilElapsed >= launcherRecoilDuration {
+                launcherRecoilElapsed = -1.0
+            }
+        }
+
+        if !projectileTrail.isEmpty {
+            for index in projectileTrail.indices {
+                projectileTrail[index].age += dt
+            }
+            projectileTrail.removeAll { $0.age >= $0.duration }
+        }
+
+        if !starFlyEffects.isEmpty {
+            for index in starFlyEffects.indices {
+                starFlyEffects[index].age += dt
+            }
+            starFlyEffects.removeAll { $0.age >= $0.duration }
+        }
+
+        if stageClearBannerRemaining > 0 {
+            stageClearBannerRemaining = max(0, stageClearBannerRemaining - dt)
+        }
+
+        if !finaleBubbles.isEmpty {
+            for index in finaleBubbles.indices {
+                if finaleBubbles[index].releaseDelay > 0 {
+                    finaleBubbles[index].releaseDelay = max(0, finaleBubbles[index].releaseDelay - dt)
+                    if finaleBubbles[index].releaseDelay == 0 && !finaleBubbles[index].hasLaunched {
+                        finaleBubbles[index].hasLaunched = true
+                        if finaleRemainingToDisplay > 0 {
+                            finaleRemainingToDisplay -= 1
+                            displayedWinFinaleShots = finaleRemainingToDisplay
+                        }
+                        emitSound(.launch)
+                        emitHaptic(.launch)
+                    }
+                    continue
+                }
+                if !finaleBubbles[index].hasLaunched {
+                    finaleBubbles[index].hasLaunched = true
+                    if finaleRemainingToDisplay > 0 {
+                        finaleRemainingToDisplay -= 1
+                        displayedWinFinaleShots = finaleRemainingToDisplay
+                    }
+                }
+                finaleBubbles[index].age += dt
+                finaleBubbles[index].vy += 28.0 * dt
+                finaleBubbles[index].position.x += finaleBubbles[index].vx * dt
+                finaleBubbles[index].position.y += finaleBubbles[index].vy * dt
+                if !finaleBubbles[index].hasBurst && finaleBubbles[index].age >= finaleBubbles[index].burstAtAge {
+                    finaleBubbles[index].hasBurst = true
+                    appendPopBurst(
+                        PopBurstEffect(
+                            position: finaleBubbles[index].position,
+                            color: finaleBubbles[index].color,
+                            isViewportSpace: true
+                        )
+                    )
+                    appendScoreCallout(
+                        FloatingScoreEffect(
+                            position: finaleBubbles[index].position,
+                            text: "+500",
+                            accent: Color.yellow,
+                            isViewportSpace: true,
+                            isBanner: false,
+                            duration: 0.72
+                        )
+                    )
+                    emitSound(.pop(count: 2, combo: min(6, 2 + (index % 5))))
+                }
+            }
+            finaleBubbles.removeAll { $0.hasBurst || $0.age >= $0.duration }
+        }
+
+        if winFinaleCountdown > 0 {
+            winFinaleCountdown = max(0, winFinaleCountdown - dt)
+            if winFinaleCountdown == 0 && !showWinOverlay && engine.status == .won {
+                displayedWinFinaleShots = nil
+                showWinOverlay = true
+            }
         }
 
         if companionMoodTimer > 0 {
@@ -1417,6 +1654,21 @@ public final class AppState: ObservableObject {
             announcementParts.append("new row added")
         }
 
+        let projectedAfter = engine.projectedStarsForPuzzle()
+        if projectedAfter > lastProjectedStars && engine.stageDefinition != nil {
+            for starIdx in (lastProjectedStars + 1)...projectedAfter {
+                let targetX = HexGrid.boardWidth * (0.28 + Double(starIdx - 1) * 0.22)
+                starFlyEffects.append(
+                    StarFlyEffect(
+                        startPoint: Point2D(x: HexGrid.boardWidth * 0.5, y: 8.5),
+                        targetPoint: Point2D(x: targetX, y: -0.6),
+                        starIndex: starIdx
+                    )
+                )
+            }
+            lastProjectedStars = projectedAfter
+        }
+
         switch resolution.statusAfterShot {
         case .won:
             clearSavedRunSnapshot()
@@ -1437,6 +1689,37 @@ public final class AppState: ObservableObject {
                 companionMood = .victory
             }
             spawnVictoryRain()
+            if !reduceMotionEnabled && resolution.finaleShotCount > 0 {
+                stageClearBannerRemaining = 0.85
+                finaleRemainingToDisplay = resolution.finaleShotCount
+                displayedWinFinaleShots = resolution.finaleShotCount
+                let cadence = resolution.finaleShotCount > 20 ? 0.08 : 0.105
+                let paletteColors = BubbleColor.allCases.map { BubblePalette.sphereColors(for: $0).light }
+                for idx in 0..<resolution.finaleShotCount {
+                    let bIdx = idx < resolution.finaleBucketHits.count ? resolution.finaleBucketHits[idx] : (idx % HexGrid.bucketCount)
+                    let targetX = Double(effectRng.nextInt(upperBound: 1000)) / 1000.0 * (HexGrid.boardWidth - 4.0) + 2.0
+                    let vx = (targetX - HexGrid.launcherOrigin.x) * 1.45
+                    let vy = -38.0 - Double(effectRng.nextInt(upperBound: 1000)) / 1000.0 * 14.0
+                    let color = paletteColors[idx % paletteColors.count]
+                    finaleBubbles.append(
+                        FinaleFireworkBubble(
+                            position: HexGrid.launcherOrigin,
+                            vx: vx,
+                            vy: vy,
+                            color: color,
+                            bucketIndex: bIdx,
+                            releaseDelay: 0.40 + Double(idx) * cadence,
+                            burstAtAge: 0.45 + Double(effectRng.nextInt(upperBound: 220)) / 1000.0
+                        )
+                    )
+                }
+                winFinaleCountdown = 0.40 + Double(resolution.finaleShotCount) * cadence + 0.65
+                showWinOverlay = false
+            } else {
+                displayedWinFinaleShots = nil
+                winFinaleCountdown = 0.0
+                showWinOverlay = true
+            }
             emitSound(.stageWin)
             emitHaptic(.win)
             let unlockAnnouncement = checkAndNotifySanctuaryUnlocks(showToast: false)
@@ -1588,11 +1871,27 @@ public final class AppState: ObservableObject {
         lightningBeams.removeAll()
         bucketFlashes.removeAll()
         victoryConfetti.removeAll()
+        finaleBubbles.removeAll()
+        starFlyEffects.removeAll()
+        projectileTrail.removeAll()
         burstCoordsDuringFlight.removeAll()
         activeShotWasFireball = false
         aimGuideCache = nil
         shakeTimeRemaining = 0
         beamReadyPulseRemaining = 0
+        swapAnimElapsed = -1.0
+        swapFromCurrent = nil
+        swapFromNext = nil
+        reloadAnimElapsed = -1.0
+        launcherRecoilElapsed = -1.0
+        openingPanElapsed = -1.0
+        objectivePillRemaining = 0.0
+        stageClearBannerRemaining = 0.0
+        winFinaleCountdown = 0.0
+        lastProjectedStars = 0
+        finaleRemainingToDisplay = 0
+        displayedWinFinaleShots = nil
+        showWinOverlay = false
         displayCameraTopRow = engine.cameraTopRow
         companionMood = .idle
         companionMoodTimer = 0

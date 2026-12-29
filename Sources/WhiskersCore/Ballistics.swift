@@ -221,7 +221,7 @@ public enum Ballistics {
         grid: HexGrid,
         origin: Point2D,
         angleRadians: Double,
-        maxBounces: Int = 1,
+        maxBounces: Int = 2,
         piercing: Bool = false,
         bubbleKind: BubbleKind? = nil,
         cameraTopRow: Double = 0.0
