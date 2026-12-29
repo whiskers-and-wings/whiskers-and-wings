@@ -30,7 +30,15 @@ def check_xattrs(bundle: Path) -> None:
     )
 
 
-def check_signature_details(bundle: Path) -> None:
+def check_no_ds_store(bundle: Path) -> None:
+    found = sorted(str(p.relative_to(bundle)) for p in bundle.rglob(".DS_Store"))
+    require(
+        not found,
+        "Disallowed .DS_Store files present in bundle: " + ", ".join(found),
+    )
+
+
+def check_signature_details(bundle: Path, *, is_mac: bool) -> None:
     detail = subprocess.run(
         ["codesign", "-dv", "--verbose=4", str(bundle)],
         check=True,
@@ -40,6 +48,9 @@ def check_signature_details(bundle: Path) -> None:
     combined = "\n".join(part for part in (detail.stdout, detail.stderr) if part)
     signature_value: str | None = None
     team_identifier: str | None = None
+    timestamp_value: str | None = None
+    authorities: list[str] = []
+    has_runtime = False
 
     for raw_line in combined.splitlines():
         line = raw_line.strip()
@@ -47,6 +58,12 @@ def check_signature_details(bundle: Path) -> None:
             signature_value = line.split("=", 1)[1].strip()
         elif line.startswith("TeamIdentifier="):
             team_identifier = line.split("=", 1)[1].strip()
+        elif line.startswith("Timestamp="):
+            timestamp_value = line.split("=", 1)[1].strip()
+        elif line.startswith("Authority="):
+            authorities.append(line.split("=", 1)[1].strip())
+        elif line.startswith("CodeDirectory ") and "(runtime)" in line:
+            has_runtime = True
 
     require(
         signature_value is None or signature_value.lower() != "adhoc",
@@ -56,6 +73,19 @@ def check_signature_details(bundle: Path) -> None:
         bool(team_identifier) and team_identifier.lower() != "not set",
         "Bundle signature missing a valid TeamIdentifier",
     )
+    if is_mac:
+        require(
+            any(a.startswith("Developer ID Application:") for a in authorities),
+            "macOS release signature must use a Developer ID Application certificate",
+        )
+        require(
+            has_runtime,
+            "macOS release signature missing Hardened Runtime flag (runtime)",
+        )
+        require(
+            bool(timestamp_value) and timestamp_value.lower() != "none",
+            "macOS release signature missing secure Timestamp=",
+        )
 
 
 def check_bundle(bundle: Path, *, basic: bool) -> str:
@@ -86,6 +116,7 @@ def check_bundle(bundle: Path, *, basic: bool) -> str:
             "Missing embedded.mobileprovision in physical iOS bundle",
         )
 
+    check_no_ds_store(bundle)
     check_xattrs(bundle)
     subprocess.run(
         ["codesign", "--verify", "--strict", "--verbose=2", str(bundle)],
@@ -94,7 +125,7 @@ def check_bundle(bundle: Path, *, basic: bool) -> str:
         text=True,
     )
     if not basic:
-        check_signature_details(bundle)
+        check_signature_details(bundle, is_mac=is_mac)
 
     mode = "Basic ad-hoc signing" if basic else "Signed bundle"
     platform = "macOS" if is_mac else "iOS"

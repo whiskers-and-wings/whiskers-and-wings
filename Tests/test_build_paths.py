@@ -45,6 +45,9 @@ if name == "xcodebuild":
         (app / "embedded.mobileprovision").write_bytes(b"profile")
         for idx in range(1, 19):
             (app / f"companion-{idx:02d}.png").write_bytes(b"png")
+        if os.environ.get("STUB_SKIP_BACKDROPS") != "1":
+            for idx in range(1, 4):
+                (app / f"backdrop-{idx:02d}.png").write_bytes(b"png")
         bundle_id = os.environ.get("STUB_ARCHIVED_BUNDLE_ID")
         build_num = os.environ.get("STUB_ARCHIVED_BUILD_NUMBER")
         if bundle_id is None:
@@ -184,6 +187,30 @@ class BuildPathTests(unittest.TestCase):
             str(self.external / "Cache/swiftpm"),
         )
 
+    def test_build_excludes_ds_store_from_resources_art(self) -> None:
+        art_dir = self.root / "Resources/Art"
+        art_dir.mkdir(parents=True)
+        (art_dir / "companion-rusty.png").write_bytes(b"png")
+        (art_dir / ".DS_Store").write_bytes(b"junk")
+
+        result = self.run_script("build.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        bundled_art = self.bundle / "Contents/Resources/Art"
+        self.assertTrue((bundled_art / "companion-rusty.png").is_file())
+        self.assertFalse((bundled_art / ".DS_Store").exists(), "build.sh must exclude .DS_Store from Resources/Art")
+
+    def test_build_with_signing_identity_uses_hardened_runtime_and_timestamp(self) -> None:
+        result = self.run_script("build.sh", WHISKERS_SIGNING_IDENTITY="Developer ID Application: Test")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.read_calls()
+        codesign = next(c for c in calls if c["name"] == "codesign")
+        self.assertEqual(
+            codesign["args"],
+            ["--force", "--options", "runtime", "--timestamp", "--sign", "Developer ID Application: Test", str(self.staging)],
+        )
+        check = calls[-1]
+        self.assertEqual(check["args"], ["Tests/check_signing.py", str(self.staging)])
+
 
 class ArchiveTestFlightTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -232,7 +259,7 @@ class ArchiveTestFlightTests(unittest.TestCase):
         ]
 
     def test_shell_scripts_pass_apple_bash_syntax_check(self) -> None:
-        for script in ("build.sh", "archive-testflight.sh"):
+        for script in ("build.sh", "archive-testflight.sh", "verify-ui.sh"):
             with self.subTest(script=script):
                 result = subprocess.run(
                     ["/bin/bash", "-n", str(ROOT / script)],
@@ -280,6 +307,94 @@ class ArchiveTestFlightTests(unittest.TestCase):
         )
         self.assertEqual(mismatch_ver.returncode, 1)
         self.assertIn("CFBundleVersion", mismatch_ver.stderr)
+
+    def test_rejects_missing_backdrop_pngs(self) -> None:
+        result = self.run_archive(
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            STUB_SKIP_BACKDROPS="1",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("backdrop", result.stderr)
+
+    def test_rejects_partial_asc_api_credentials(self) -> None:
+        for partial_env in (
+            {"ASC_KEY_PATH": "/tmp/key.p8"},
+            {"ASC_KEY_PATH": "/tmp/key.p8", "ASC_KEY_ID": "ABC123"},
+            {"ASC_KEY_ID": "ABC123", "ASC_ISSUER_ID": "00000000-0000-0000-0000-000000000000"},
+        ):
+            with self.subTest(partial_env=partial_env):
+                if self.calls.exists():
+                    self.calls.unlink()
+                result = self.run_archive("--upload", "TEAM123456", "com.example.whiskers", "5", **partial_env)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("ASC_KEY_", result.stderr)
+                self.assertEqual(self.read_calls(), [])
+
+    def test_rejects_asc_key_path_inside_repo_root(self) -> None:
+        key_in_repo = self.root / "AuthKey_TEST123.p8"
+        key_in_repo.write_text("dummy", encoding="utf-8")
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_KEY_PATH=str(key_in_repo),
+            ASC_KEY_ID="ABC123",
+            ASC_ISSUER_ID="00000000-0000-0000-0000-000000000000",
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("repository", result.stderr)
+        self.assertEqual(self.read_calls(), [])
+
+    def test_rejects_symlink_outside_repo_pointing_to_key_inside_repo(self) -> None:
+        key_in_repo = self.root / "AuthKey_SYMLINK.p8"
+        key_in_repo.write_text("dummy", encoding="utf-8")
+        external_symlink = self.home / "AuthKey_SYMLINK.p8"
+        external_symlink.symlink_to(key_in_repo)
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_KEY_PATH=str(external_symlink),
+            ASC_KEY_ID="ABC123",
+            ASC_ISSUER_ID="00000000-0000-0000-0000-000000000000",
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("repository", result.stderr)
+        self.assertEqual(self.read_calls(), [])
+
+    def test_passes_asc_auth_args_to_both_archive_and_export(self) -> None:
+        external_key = self.home / "AuthKey_TEST123.p8"
+        external_key.write_text("dummy", encoding="utf-8")
+        temp_script = self.root / "archive-testflight.sh"
+        original_script = temp_script.read_text(encoding="utf-8")
+        self.assertIn('PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild', original_script)
+        # Keep the stubbed xcodebuild reachable in the temp copy while asserting production keeps PATH pinned.
+        temp_script.write_text(
+            original_script.replace('PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild', "xcodebuild"),
+            encoding="utf-8",
+        )
+        result = self.run_archive(
+            "--upload",
+            "TEAM123456",
+            "com.example.whiskers",
+            "5",
+            ASC_KEY_PATH=str(external_key),
+            ASC_KEY_ID="ABC123",
+            ASC_ISSUER_ID="00000000-0000-0000-0000-000000000000",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        xcodebuild_calls = [c for c in self.read_calls() if c["name"] == "xcodebuild"]
+        self.assertEqual(len(xcodebuild_calls), 2)
+        for call in xcodebuild_calls:
+            self.assertIn("-authenticationKeyPath", call["args"])
+            self.assertIn(str(external_key), call["args"])
+            self.assertIn("-authenticationKeyID", call["args"])
+            self.assertIn("ABC123", call["args"])
+            self.assertIn("-authenticationKeyIssuerID", call["args"])
 
 
 if __name__ == "__main__":

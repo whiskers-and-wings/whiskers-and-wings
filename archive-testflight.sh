@@ -24,6 +24,79 @@ if [[ ! "$build_number" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
     exit 2
 fi
 
+asc_set_count=0
+[ -n "${ASC_KEY_PATH:-}" ] && asc_set_count=$((asc_set_count + 1))
+[ -n "${ASC_KEY_ID:-}" ] && asc_set_count=$((asc_set_count + 1))
+[ -n "${ASC_ISSUER_ID:-}" ] && asc_set_count=$((asc_set_count + 1))
+if [ "$asc_set_count" -ne 0 ] && [ "$asc_set_count" -ne 3 ]; then
+    echo "FAIL: Set all three of ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID (or none for Xcode account auth)." >&2
+    exit 2
+fi
+
+resolve_realpath() {
+    local target="$1"
+    local hops=0
+    local dir base link
+    while true; do
+        if [ "$target" = "/" ]; then
+            printf '/\n'
+            return 0
+        fi
+        dir="$(dirname "$target")"
+        base="$(basename "$target")"
+        if [ -d "$dir" ]; then
+            dir="$(cd -P "$dir" && pwd -P)"
+            if [ "$dir" = "/" ]; then
+                target="/$base"
+            else
+                target="$dir/$base"
+            fi
+        fi
+        if [ -L "$target" ]; then
+            hops=$((hops + 1))
+            if [ "$hops" -gt 20 ]; then
+                echo "FAIL: Too many symlink hops resolving ASC_KEY_PATH." >&2
+                return 1
+            fi
+            link="$(readlink "$target")"
+            case "$link" in
+                /*) target="$link" ;;
+                *)
+                    if [ "$dir" = "/" ]; then
+                        target="/$link"
+                    else
+                        target="$dir/$link"
+                    fi
+                    ;;
+            esac
+            continue
+        fi
+        if [ -d "$target" ]; then
+            (cd -P "$target" && pwd -P)
+        else
+            printf '%s\n' "$target"
+        fi
+        return 0
+    done
+}
+
+repo_root="$(pwd -P)"
+auth_args=()
+if [ "$asc_set_count" -eq 3 ]; then
+    resolved_key_path="$(resolve_realpath "$ASC_KEY_PATH")" || exit 2
+    case "$resolved_key_path" in
+        "$repo_root"/*|"$repo_root")
+            echo "FAIL: ASC_KEY_PATH must be stored outside the repository root ($repo_root)." >&2
+            exit 2
+            ;;
+    esac
+    auth_args=(
+        -authenticationKeyPath "$ASC_KEY_PATH"
+        -authenticationKeyID "$ASC_KEY_ID"
+        -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
+fi
+
 build_root="$HOME/Library/Developer/Projects/WhiskersAndWings/Build/TestFlight"
 derived="$build_root/DerivedData"
 archive="$build_root/WhiskersAndWings-b${build_number}.xcarchive"
@@ -47,6 +120,7 @@ xcodebuild \
     -derivedDataPath "$derived" \
     -archivePath "$archive" \
     -allowProvisioningUpdates \
+    ${auth_args[@]+"${auth_args[@]}"} \
     "DEVELOPMENT_TEAM=$team_id" \
     "WHISKERS_APP_BUNDLE_IDENTIFIER=$bundle_id" \
     "CURRENT_PROJECT_VERSION=$build_number" \
@@ -82,6 +156,11 @@ if [ "$art_count" -lt 18 ]; then
     echo "FAIL: Expected 18 bundled companion PNGs, found $art_count" >&2
     exit 1
 fi
+backdrop_count=$(find "$app_bundle" -maxdepth 2 -name 'backdrop-*.png' | wc -l | tr -d ' ')
+if [ "$backdrop_count" -lt 3 ]; then
+    echo "FAIL: Expected 3 bundled backdrop PNGs, found $backdrop_count" >&2
+    exit 1
+fi
 
 organizer_day="$HOME/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)"
 organizer_archive="$organizer_day/WhiskersAndWings b${build_number} $(date +%H.%M.%S).xcarchive"
@@ -114,15 +193,6 @@ cat > "$export_plist" <<EOF
 </dict>
 </plist>
 EOF
-
-auth_args=()
-if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
-    auth_args=(
-        -authenticationKeyPath "$ASC_KEY_PATH"
-        -authenticationKeyID "$ASC_KEY_ID"
-        -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-    )
-fi
 
 # Pin PATH to system binaries so /usr/bin/rsync does not spawn a non-Apple rsync from Nix/Homebrew during IPA packaging.
 PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild \

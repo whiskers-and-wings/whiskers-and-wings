@@ -35,12 +35,20 @@ if [ -f Resources/AppIcon.icns ]; then
     cp Resources/AppIcon.icns "$staging/Contents/Resources/AppIcon.icns"
 fi
 if [ -d Resources/Art ]; then
-    cp -R Resources/Art "$staging/Contents/Resources/Art"
+    mkdir -p "$staging/Contents/Resources/Art"
+    (
+        shopt -s nullglob
+        art_files=(Resources/Art/*.png)
+        if [ "${#art_files[@]}" -gt 0 ]; then
+            cp "${art_files[@]}" "$staging/Contents/Resources/Art/"
+        fi
+    )
 fi
 
+find "$staging" -name '.DS_Store' -delete
 xattr -cr "$staging"
 if [ -n "${WHISKERS_SIGNING_IDENTITY:-}" ]; then
-    codesign --force --sign "$WHISKERS_SIGNING_IDENTITY" "$staging"
+    codesign --force --options runtime --timestamp --sign "$WHISKERS_SIGNING_IDENTITY" "$staging"
     python3 Tests/check_signing.py "$staging"
 else
     codesign --force --sign - "$staging"

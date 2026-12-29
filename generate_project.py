@@ -34,26 +34,37 @@ def generate_project(
     def arr(items: list[str]) -> str:
         return "(" + ",".join(items) + ("," if items else "") + ")"
 
-    files: list[str] = []
-    builds: list[str] = []
+    core_files: list[str] = []
+    core_builds: list[str] = []
+    app_files: list[str] = []
+    app_builds: list[str] = []
     source_types = {
         ".swift": "sourcecode.swift",
         ".cpp": "sourcecode.cpp.cpp",
         ".c": "sourcecode.c.c",
     }
 
+    def add_sources(subdir: Path, allowed_suffixes: set[str], target_files: list[str], target_builds: list[str]) -> None:
+        if not subdir.is_dir():
+            return
+        for path in sorted(subdir.rglob("*")):
+            if not path.is_file() or path.suffix not in allowed_suffixes:
+                continue
+            rel = str(path.relative_to(root))
+            file_ref = obj(
+                rel,
+                f"isa = PBXFileReference; lastKnownFileType = {source_types[path.suffix]}; "
+                f"path = {q(rel)}; sourceTree = SOURCE_ROOT;",
+            )
+            target_files.append(file_ref)
+            target_builds.append(obj("build:" + rel, f"isa = PBXBuildFile; fileRef = {file_ref};"))
+
     sources_dir = root / "Sources"
-    for path in sorted(sources_dir.rglob("*")):
-        if not path.is_file() or path.suffix not in source_types:
-            continue
-        rel = str(path.relative_to(root))
-        file_ref = obj(
-            rel,
-            f"isa = PBXFileReference; lastKnownFileType = {source_types[path.suffix]}; "
-            f"path = {q(rel)}; sourceTree = SOURCE_ROOT;",
-        )
-        files.append(file_ref)
-        builds.append(obj("build:" + rel, f"isa = PBXBuildFile; fileRef = {file_ref};"))
+    add_sources(sources_dir / "WhiskersCore", {".swift"}, core_files, core_builds)
+    add_sources(sources_dir / "WhiskersAndWings", {".swift"}, app_files, app_builds)
+    add_sources(sources_dir / "WhiskersAudioDSP", {".c"}, app_files, app_builds)
+
+    files: list[str] = core_files + app_files
 
     resource_builds: list[str] = []
     privacy_path = root / "PrivacyInfo.xcprivacy"
@@ -94,6 +105,15 @@ def generate_project(
                 obj("build:" + rel, f"isa = PBXBuildFile; fileRef = {art_ref};")
             )
 
+    core_product = obj(
+        "product:WhiskersCore",
+        "isa = PBXFileReference; explicitFileType = archive.ar; "
+        "includeInIndex = 0; path = libWhiskersCore.a; sourceTree = BUILT_PRODUCTS_DIR;",
+    )
+    core_link_build = obj(
+        "framework:WhiskersCore",
+        f"isa = PBXBuildFile; fileRef = {core_product};",
+    )
     product = obj(
         "product",
         "isa = PBXFileReference; explicitFileType = wrapper.application; "
@@ -101,22 +121,33 @@ def generate_project(
     )
     products = obj(
         "products",
-        f'isa = PBXGroup; children = {arr([product])}; name = Products; sourceTree = "<group>";',
+        f'isa = PBXGroup; children = {arr([core_product, product])}; name = Products; sourceTree = "<group>";',
     )
     root_group = obj(
         "group",
         f'isa = PBXGroup; children = {arr(files + [products])}; sourceTree = "<group>";',
     )
 
+    core_sources_phase = obj(
+        "sources:WhiskersCore",
+        f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; "
+        f"files = {arr(core_builds)}; runOnlyForDeploymentPostprocessing = 0;",
+    )
+    core_frameworks_phase = obj(
+        "frameworks:WhiskersCore",
+        "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; "
+        "files = (); runOnlyForDeploymentPostprocessing = 0;",
+    )
+
     sources_phase = obj(
         "sources",
         f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; "
-        f"files = {arr(builds)}; runOnlyForDeploymentPostprocessing = 0;",
+        f"files = {arr(app_builds)}; runOnlyForDeploymentPostprocessing = 0;",
     )
     frameworks_phase = obj(
         "frameworks",
-        "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; "
-        "files = (); runOnlyForDeploymentPostprocessing = 0;",
+        f"isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; "
+        f"files = {arr([core_link_build])}; runOnlyForDeploymentPostprocessing = 0;",
     )
     resources_phase = obj(
         "resources",
@@ -124,9 +155,32 @@ def generate_project(
         f"files = {arr(resource_builds)}; runOnlyForDeploymentPostprocessing = 0;",
     )
 
+    core_configs: list[str] = []
     target_configs: list[str] = []
     project_configs: list[str] = []
     for conf in ("Debug", "Release"):
+        core_settings = {
+            "PRODUCT_NAME": "WhiskersCore",
+            "PRODUCT_MODULE_NAME": "WhiskersCore",
+            "SKIP_INSTALL": "YES",
+            "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+            "SDKROOT": "iphoneos",
+            "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+            "TARGETED_DEVICE_FAMILY": "1,2",
+            "SWIFT_VERSION": "5.0",
+            "SWIFT_OPTIMIZATION_LEVEL": "-O" if conf == "Release" else "-Onone",
+            "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym" if conf == "Release" else "dwarf",
+        }
+        if conf == "Debug":
+            core_settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "DEBUG"
+        core_rendered = " ".join(f"{k} = {q(v)};" for k, v in core_settings.items())
+        core_configs.append(
+            obj(
+                "core:" + conf,
+                f"isa = XCBuildConfiguration; buildSettings = {{ {core_rendered} }}; name = {conf};",
+            )
+        )
+
         settings = {
             "PRODUCT_NAME": "WhiskersAndWings",
             "PRODUCT_BUNDLE_IDENTIFIER": "$(WHISKERS_APP_BUNDLE_IDENTIFIER)",
@@ -168,6 +222,11 @@ def generate_project(
             )
         )
 
+    core_config_list = obj(
+        "coreconfig",
+        f"isa = XCConfigurationList; buildConfigurations = {arr(core_configs)}; "
+        "defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;",
+    )
     target_config_list = obj(
         "targetconfig",
         f"isa = XCConfigurationList; buildConfigurations = {arr(target_configs)}; "
@@ -179,22 +238,40 @@ def generate_project(
         "defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;",
     )
 
+    project_id = uid("project")
+
+    core_target = obj(
+        "target:WhiskersCore",
+        f"isa = PBXNativeTarget; buildConfigurationList = {core_config_list}; "
+        f"buildPhases = {arr([core_sources_phase, core_frameworks_phase])}; "
+        f"buildRules = (); dependencies = (); name = WhiskersCore; productName = WhiskersCore; "
+        f'productReference = {core_product}; productType = "com.apple.product-type.library.static";',
+    )
+    core_proxy = obj(
+        "proxy:WhiskersCore",
+        f"isa = PBXContainerItemProxy; containerPortal = {project_id}; proxyType = 1; "
+        f"remoteGlobalIDString = {core_target}; remoteInfo = WhiskersCore;",
+    )
+    core_dependency = obj(
+        "dep:WhiskersCore",
+        f"isa = PBXTargetDependency; target = {core_target}; targetProxy = {core_proxy};",
+    )
+
     target = obj(
         "target",
         f"isa = PBXNativeTarget; buildConfigurationList = {target_config_list}; "
         f"buildPhases = {arr([sources_phase, frameworks_phase, resources_phase])}; "
-        f"buildRules = (); dependencies = (); name = WhiskersAndWings; productName = WhiskersAndWings; "
+        f"buildRules = (); dependencies = {arr([core_dependency])}; name = WhiskersAndWings; productName = WhiskersAndWings; "
         f'productReference = {product}; productType = "com.apple.product-type.application";',
     )
 
-    project_id = uid("project")
     objects[project_id] = (
         "isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; "
         f"buildConfigurationList = {project_config_list}; "
         'compatibilityVersion = "Xcode 14.0"; developmentRegion = en; '
         "hasScannedForEncodings = 0; knownRegions = (en,Base); "
         f'mainGroup = {root_group}; productRefGroup = {products}; '
-        f'projectDirPath = ""; projectRoot = ""; targets = {arr([target])};'
+        f'projectDirPath = ""; projectRoot = ""; targets = {arr([core_target, target])};'
     )
 
     project_dir = root / "WhiskersAndWings.xcodeproj"

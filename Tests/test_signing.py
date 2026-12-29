@@ -114,6 +114,14 @@ class SigningCheckerTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "TeamIdentifier"):
                             check_signing.check_bundle(bundle, basic=False)
 
+    def test_rejects_ds_store_inside_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = self.make_mac_bundle(Path(tmp))
+            (bundle / "Contents/Resources").mkdir(parents=True)
+            (bundle / "Contents/Resources/.DS_Store").write_bytes(b"junk")
+            with self.assertRaisesRegex(ValueError, r"\.DS_Store"):
+                check_signing.check_bundle(bundle, basic=True)
+
     def test_non_basic_passes_mac_bundle_with_valid_team_identifier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = self.make_mac_bundle(Path(tmp))
@@ -125,13 +133,57 @@ class SigningCheckerTests(unittest.TestCase):
                 stdout="",
                 stderr=(
                     "Identifier=local.whiskersandwings.app\n"
+                    "CodeDirectory v=20500 size=512 flags=0x10000(runtime) hashes=10+3 location=embedded\n"
                     "Authority=Developer ID Application: Example (TEAM123456)\n"
+                    "Timestamp=Dec 28, 2026 at 9:00:00 PM\n"
                     "TeamIdentifier=TEAM123456\n"
                 ),
             )
             with patch("subprocess.run", side_effect=[ok_xattr, ok_verify, signed_detail]):
                 message = check_signing.check_bundle(bundle, basic=False)
             self.assertIn("PASS: Signed bundle (macOS,", message)
+
+    def test_non_basic_mac_rejects_missing_hardened_runtime_or_timestamp(self) -> None:
+        cases = (
+            (
+                "runtime",
+                "Identifier=local.whiskersandwings.app\n"
+                "CodeDirectory v=20400 size=512 flags=0x0(none) hashes=10+3 location=embedded\n"
+                "Authority=Developer ID Application: Example (TEAM123456)\n"
+                "Timestamp=Dec 28, 2026 at 9:00:00 PM\n"
+                "TeamIdentifier=TEAM123456\n",
+            ),
+            (
+                "Timestamp",
+                "Identifier=local.whiskersandwings.app\n"
+                "CodeDirectory v=20500 size=512 flags=0x10000(runtime) hashes=10+3 location=embedded\n"
+                "Authority=Developer ID Application: Example (TEAM123456)\n"
+                "TeamIdentifier=TEAM123456\n",
+            ),
+            (
+                "Developer ID Application",
+                "Identifier=local.whiskersandwings.app\n"
+                "CodeDirectory v=20500 size=512 flags=0x10000(runtime) hashes=10+3 location=embedded\n"
+                "Authority=Apple Development: Example (TEAM123456)\n"
+                "Timestamp=Dec 28, 2026 at 9:00:00 PM\n"
+                "TeamIdentifier=TEAM123456\n",
+            ),
+        )
+        for expected_regex, stderr in cases:
+            with self.subTest(expected=expected_regex):
+                with tempfile.TemporaryDirectory() as tmp:
+                    bundle = self.make_mac_bundle(Path(tmp))
+                    ok_xattr = subprocess.CompletedProcess(["xattr"], 0, stdout="", stderr="")
+                    ok_verify = subprocess.CompletedProcess(["codesign"], 0, stdout="", stderr="")
+                    detail = subprocess.CompletedProcess(
+                        ["codesign", "-dv", "--verbose=4", str(bundle)],
+                        0,
+                        stdout="",
+                        stderr=stderr,
+                    )
+                    with patch("subprocess.run", side_effect=[ok_xattr, ok_verify, detail]):
+                        with self.assertRaisesRegex(ValueError, expected_regex):
+                            check_signing.check_bundle(bundle, basic=False)
 
     def test_non_basic_ios_requires_embedded_mobileprovision(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
