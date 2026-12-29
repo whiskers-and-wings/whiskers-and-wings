@@ -624,6 +624,15 @@ public final class AppState: ObservableObject {
         emitSound(.animalCall(world: animal.world, voiceIndex: animal.voiceIndex))
     }
 
+    public static let packMilestoneMailtoURL = URL(
+        string: "mailto:?subject=Whiskers%20%26%20Wings%20Pack%20Complete&body=pack%3Dcurated-v1"
+    )!
+
+    public func setPackMilestoneChoice(_ choice: PackMilestoneChoice) {
+        preferences.packMilestoneChoice = choice
+        savePreferences()
+    }
+
     public func savePreferences() {
         userDefaults.set(preferences.encode(), forKey: GamePreferences.storageKey)
         if let selected = progress.selectedCompanionId,
@@ -832,7 +841,7 @@ public final class AppState: ObservableObject {
     }
 
     public func advanceToNextStage() {
-        guard case let .puzzle(stageId) = engine.mode, stageId < 30 else {
+        guard case let .puzzle(stageId) = engine.mode else {
             screen = .worldSelect
             return
         }

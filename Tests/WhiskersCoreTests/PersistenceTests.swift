@@ -135,4 +135,39 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(progress.dailyStreak, 2)
         XCTAssertEqual(progress.dailyBestScores["2026-12-07"], 3200)
     }
+
+    func testLegacyV040MigrationAndPackMilestoneChoiceRoundTrip() {
+        let legacyProgress = Data("""
+        {
+          "highestUnlockedStage": 12,
+          "stageRecords": { "1": { "bestScore": 1500, "stars": 3 } },
+          "endlessHighScore": 2200,
+          "dailyStreak": 2
+        }
+        """.utf8)
+        let migrated = PlayerProgress.decode(from: legacyProgress)
+        XCTAssertEqual(migrated.highestUnlockedStage, 12)
+        XCTAssertEqual(migrated.boosterInventory, BoosterInventory())
+        XCTAssertTrue(migrated.consecutiveFailuresByStage.isEmpty)
+        XCTAssertTrue(migrated.clearedCompanionIds.isEmpty)
+
+        let legacyPrefs = Data("""
+        {
+          "soundEnabled": false,
+          "ambientEnabled": true,
+          "colorblindMode": "highContrast"
+        }
+        """.utf8)
+        let migratedPrefs = GamePreferences.decode(from: legacyPrefs)
+        XCTAssertFalse(migratedPrefs.soundEnabled)
+        XCTAssertTrue(migratedPrefs.ambientEnabled)
+        XCTAssertEqual(migratedPrefs.colorblindMode, .highContrast)
+        XCTAssertTrue(migratedPrefs.adaptiveAssistsEnabled)
+        XCTAssertEqual(migratedPrefs.packMilestoneChoice, .unasked)
+
+        for choice in PackMilestoneChoice.allCases {
+            let p = GamePreferences(packMilestoneChoice: choice)
+            XCTAssertEqual(GamePreferences.decode(from: p.encode()).packMilestoneChoice, choice)
+        }
+    }
 }

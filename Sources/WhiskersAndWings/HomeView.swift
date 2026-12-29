@@ -26,7 +26,7 @@ struct HomeView: View {
             appState.progress.isAnimalUnlocked($0.id, unlockAll: appState.preferences.unlockAllStages)
         }.count
         let nextStage = StageCatalog.stage(id: appState.progress.highestUnlockedStage)
-        let allCleared = appState.progress.stageRecords[30] != nil
+        let maxChapter = InfiniteLevelGenerator.chapterNumber(for: appState.progress.highestUnlockedStage)
         let companion = appState.activeCompanion
         let world = nextStage?.world ?? .redPandaGrove
         let accent = BubblePalette.worldAccent(for: world)
@@ -86,7 +86,6 @@ struct HomeView: View {
 
                 primaryPuzzleCTA(
                     nextStage: nextStage,
-                    allCleared: allCleared,
                     accent: accent,
                     isSecondaryToResume: resumableSnapshot != nil
                 )
@@ -119,7 +118,9 @@ struct HomeView: View {
                         icon: "map.fill",
                         tint: Color(red: 0.20, green: 0.54, blue: 0.78),
                         title: "Worlds & Stages",
-                        subtitle: "3 Sanctuaries · \(appState.progress.totalStars)/90 Stars"
+                        subtitle: appState.progress.highestUnlockedStage <= StageCatalog.curatedStageCount
+                            ? "3 Sanctuaries · \(appState.progress.totalStars)/90 Stars"
+                            : "\(maxChapter) Chapters · \(appState.progress.totalStars) ★"
                     ) {
                         appState.screen = .worldSelect
                     }
@@ -181,32 +182,22 @@ struct HomeView: View {
 
     private func primaryPuzzleCTA(
         nextStage: StageDefinition?,
-        allCleared: Bool,
         accent: Color,
         isSecondaryToResume: Bool
     ) -> some View {
-        let titleText: String = {
-            if allCleared {
-                return "All 30 Stages Cleared"
-            }
-            return "Play Stage \(appState.progress.highestUnlockedStage)"
-        }()
+        let stageId = appState.progress.highestUnlockedStage
+        let titleText = "Play Stage \(stageId)"
         let subtitleText: String? = {
-            if allCleared {
-                return "Replay Grand Aviary or explore any sanctuary"
+            guard let stage = nextStage else { return nil }
+            if stage.id > StageCatalog.curatedStageCount {
+                let ch = InfiniteLevelGenerator.chapterNumber(for: stage.id)
+                return "Ch. \(ch) · \(stage.world.title) · \(stage.name)"
             }
-            if let stage = nextStage {
-                return "\(stage.world.title) · \(stage.name)"
-            }
-            return nil
+            return "\(stage.world.title) · \(stage.name)"
         }()
 
         return Button {
-            if allCleared {
-                appState.screen = .worldSelect
-            } else {
-                appState.requestStart(.nextPuzzle)
-            }
+            appState.requestStart(.nextPuzzle)
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -217,7 +208,7 @@ struct HomeView: View {
                             .font(.subheadline)
                             .opacity(isSecondaryToResume ? 0.78 : 0.92)
                     }
-                    if !allCleared, let stage = nextStage, stage.objective != .clearAll {
+                    if let stage = nextStage, stage.objective != .clearAll {
                         Text(stage.objective.badgeTitle)
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 8)
@@ -230,7 +221,7 @@ struct HomeView: View {
                     }
                 }
                 Spacer()
-                Image(systemName: allCleared ? "sparkles" : "play.fill")
+                Image(systemName: "play.fill")
                     .font(isSecondaryToResume ? .headline : .title2)
             }
             .padding(.horizontal, 20)

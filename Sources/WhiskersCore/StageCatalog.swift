@@ -7,15 +7,36 @@ import Foundation
 ///   # = Iron/Stone | * = Lightning (clears entire row) | C/M/W = Chameleon (R↔B / G↔Y / P↔O) | . = Empty
 /// Even rows MUST have exactly 11 symbols; odd rows MUST have exactly 10 symbols.
 public enum StageCatalog {
-    public static let stages: [StageDefinition] = buildAllStages()
+    public static let curatedStageCount: Int = 30
+    public static let stages: [StageDefinition] = loadCuratedStages()
 
     public static func stage(id: Int) -> StageDefinition? {
-        guard id >= 1 && id <= stages.count else { return nil }
-        return stages[id - 1]
+        guard id >= 1 else { return nil }
+        if id <= stages.count {
+            return stages[id - 1]
+        }
+        return InfiniteLevelGenerator.stage(id: id)
     }
 
     public static func stages(in world: WorldTheme) -> [StageDefinition] {
         stages.filter { $0.world == world }
+    }
+
+    public static func stages(inChapter chapter: Int) -> [StageDefinition] {
+        let safeChapter = max(1, chapter)
+        let startId = (safeChapter - 1) * 10 + 1
+        return (startId..<(startId + 10)).compactMap { stage(id: $0) }
+    }
+
+    private static func loadCuratedStages() -> [StageDefinition] {
+        if let pack = LevelSpecLoader.loadBundledCuratedPack() {
+            let decoded = pack.levels.compactMap { try? $0.toStageDefinition() }
+            if decoded.count == curatedStageCount,
+               decoded.allSatisfy({ LevelValidator.validate($0).isEmpty }) {
+                return decoded
+            }
+        }
+        return buildAllStages()
     }
 
     private static func makeStage(

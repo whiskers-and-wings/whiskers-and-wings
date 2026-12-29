@@ -813,13 +813,13 @@ final class UserFeedbackGameplayTests: XCTestCase {
         progress.recordDailyWin(dateKey: "2026-12-05", score: 1500)
         XCTAssertEqual(progress.stageWinStreak, 2)
 
-        // Out-of-range stageRecords keys must be ignored on decode
+        // Non-positive stageRecords keys must be ignored on decode while infinite stages (>= 1) are preserved
         let corruptJSON = Data("""
-        {"highestUnlockedStage":5,"stageRecords":{"0":{"bestScore":999,"stars":3},"1":{"bestScore":500,"stars":2},"99":{"bestScore":999,"stars":3}}}
+        {"highestUnlockedStage":5,"stageRecords":{"-1":{"bestScore":999,"stars":3},"0":{"bestScore":999,"stars":3},"1":{"bestScore":500,"stars":2},"99":{"bestScore":999,"stars":3}}}
         """.utf8)
         let decoded = PlayerProgress.decode(from: corruptJSON)
-        XCTAssertEqual(Set(decoded.stageRecords.keys), [1])
-        XCTAssertEqual(decoded.totalStars, 2)
+        XCTAssertEqual(Set(decoded.stageRecords.keys), [1, 99])
+        XCTAssertEqual(decoded.totalStars, 5)
     }
 
     func testSuperBeamDoesNotRechargePartialBeamMeterAndBoostersRejectDuringFlight() {

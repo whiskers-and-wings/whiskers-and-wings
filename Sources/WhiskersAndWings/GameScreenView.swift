@@ -14,6 +14,7 @@ struct GameScreenView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @FocusState private var isBoardFocused: Bool
     @FocusState private var isModalFocused: Bool
     @State private var pendingAction: PendingDestructiveAction?
@@ -219,12 +220,8 @@ struct GameScreenView: View {
                     appState.skipWinFinale()
                     return .handled
                 }
-                if case let .puzzle(stageId) = appState.engine.mode {
-                    if stageId < 30 {
-                        appState.advanceToNextStage()
-                    } else {
-                        appState.screen = .sanctuary
-                    }
+                if case .puzzle = appState.engine.mode {
+                    appState.advanceToNextStage()
                 } else {
                     appState.restartCurrentGame()
                 }
@@ -676,8 +673,8 @@ struct GameScreenView: View {
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                 Text("Drag or ←/→ to aim (Shift for 1° fine aim)")
-                Text("Release or Return to shoot · Space to swap")
-                Text("B Beam · S Super Beam · C/Esc cancel")
+                Text("Release or Return to shoot · Tap launcher or Space to swap")
+                Text("1–4 boosters · B Beam · S Super Beam · C/Esc cancel")
                 Text("F smart Beam toggle · P pause · R restart")
             }
             .font(.caption2)
@@ -815,7 +812,7 @@ struct GameScreenView: View {
             return "Stage Cleared!"
         }()
         let unlockedFact = appState.lastUnlockedFact ?? fallbackFactForCurrentMode()
-        let hasNextStage = (puzzleStageId ?? 30) < 30 && !isDaily
+        let hasNextStage = puzzleStageId != nil && !isDaily
 
         let detailsContent = VStack(spacing: 12) {
             HStack(spacing: 8) {
@@ -872,6 +869,13 @@ struct GameScreenView: View {
                 sanctuaryArrivalCard(world: arrivingWorld)
             } else if isGrandFinale {
                 grandFinaleCard
+                if appState.preferences.packMilestoneChoice == .unasked {
+                    packMilestonePromptCard
+                } else if appState.preferences.packMilestoneChoice == .alwaysAskOnPackEnd {
+                    actionButton("Notify Pack Complete", prominent: false) {
+                        openURL(AppState.packMilestoneMailtoURL)
+                    }
+                }
             }
 
             if !appState.lastUnlockedAnimals.isEmpty {
@@ -900,12 +904,15 @@ struct GameScreenView: View {
                         actionButton("Enter \(arrivingWorld.title)", prominent: true) {
                             appState.advanceToNextStage()
                         }
-                    } else if hasNextStage {
-                        actionButton("Next Stage", prominent: true) { appState.advanceToNextStage() }
                     } else if isGrandFinale {
-                        actionButton("Visit My Sanctuary", prominent: true) {
+                        actionButton("Continue to Stage 31", prominent: true) {
+                            appState.advanceToNextStage()
+                        }
+                        actionButton("Visit My Sanctuary", prominent: false) {
                             appState.screen = .sanctuary
                         }
+                    } else if hasNextStage {
+                        actionButton("Next Stage", prominent: true) { appState.advanceToNextStage() }
                     }
 
                     actionButton(isDaily ? "Replay Daily" : "Replay Stage", prominent: !hasNextStage && !isGrandFinale) {
@@ -973,6 +980,55 @@ struct GameScreenView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(highlightText.opacity(0.45), lineWidth: 1.2)
+        )
+    }
+
+    private var packMilestonePromptCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Curated Pack Complete")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(highlightText)
+            Text("You cleared all 30 handcrafted stages! Infinite Chapters continue forever. Would you like a one-time manual draft note (only pack=curated-v1, no tracking)?")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Notify Once") {
+                    openURL(AppState.packMilestoneMailtoURL)
+                    appState.setPackMilestoneChoice(.neverAsk)
+                }
+                .font(.caption.weight(.bold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(BubblePalette.worldButtonFill(for: appState.engine.worldTheme, increaseContrast: increaseContrast), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(Color.white)
+                .buttonStyle(.plain)
+
+                Button("Always") {
+                    openURL(AppState.packMilestoneMailtoURL)
+                    appState.setPackMilestoneChoice(.alwaysAskOnPackEnd)
+                }
+                .font(.caption.weight(.bold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(Color.primary)
+                .buttonStyle(.plain)
+
+                Button("No Thanks") {
+                    appState.setPackMilestoneChoice(.neverAsk)
+                }
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(noteSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(highlightText.opacity(0.38), lineWidth: 1.1)
         )
     }
 

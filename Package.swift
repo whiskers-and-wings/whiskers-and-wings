@@ -13,7 +13,10 @@ let package = Package(
             name: "WhiskersAudioDSP",
             publicHeadersPath: "include"
         ),
-        .target(name: "WhiskersCore"),
+        .target(
+            name: "WhiskersCore",
+            resources: [.copy("Resources/curated_campaign.json")]
+        ),
         .executableTarget(
             name: "WhiskersAndWings",
             dependencies: ["WhiskersCore", "WhiskersAudioDSP"],

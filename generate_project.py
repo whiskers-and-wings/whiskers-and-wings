@@ -91,6 +91,20 @@ def generate_project(
             obj("build:Assets.xcassets", f"isa = PBXBuildFile; fileRef = {assets_ref};")
         )
 
+    level_resources_dir = root / "Sources" / "WhiskersCore" / "Resources"
+    if level_resources_dir.is_dir():
+        for level_path in sorted(level_resources_dir.glob("*.json")):
+            rel = str(level_path.relative_to(root))
+            level_ref = obj(
+                rel,
+                "isa = PBXFileReference; lastKnownFileType = text.json; "
+                f"path = {q(rel)}; sourceTree = SOURCE_ROOT;",
+            )
+            files.append(level_ref)
+            resource_builds.append(
+                obj("build:" + rel, f"isa = PBXBuildFile; fileRef = {level_ref};")
+            )
+
     art_dir = root / "Resources" / "Art"
     if art_dir.is_dir():
         for art_path in sorted(art_dir.glob("*.png")):

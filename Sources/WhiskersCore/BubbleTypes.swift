@@ -26,6 +26,16 @@ public enum BoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
     case rowLightning
     case beam
     case superBeam
+
+    public var displayName: String {
+        switch self {
+        case .bomb: return "Bomb"
+        case .rainbow: return "Rainbow"
+        case .rowLightning: return "Row Lightning"
+        case .beam: return "Beam"
+        case .superBeam: return "Super Beam"
+        }
+    }
 }
 
 public enum TrayBoosterKind: String, CaseIterable, Codable, Hashable, Sendable {
@@ -1153,7 +1163,7 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
         consecutiveFailuresByStage: [Int: Int] = [:],
         clearedCompanionIds: Set<String> = []
     ) {
-        self.highestUnlockedStage = max(1, min(30, highestUnlockedStage))
+        self.highestUnlockedStage = max(1, highestUnlockedStage)
         self.stageRecords = stageRecords
         self.endlessHighScore = max(0, endlessHighScore)
         self.lastEndlessSeed = lastEndlessSeed
@@ -1213,13 +1223,13 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rawStage = (try? c.decodeIfPresent(Int.self, forKey: .highestUnlockedStage)) ?? 1
-        self.highestUnlockedStage = max(1, min(30, rawStage))
+        self.highestUnlockedStage = max(1, rawStage)
 
         if let recordsContainer = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .stageRecords) {
             var decodedRecords: [Int: StageRecord] = [:]
             for key in recordsContainer.allKeys {
                 if let stageId = Int(key.stringValue),
-                   stageId >= 1 && stageId <= 30,
+                   stageId >= 1,
                    let record = try? recordsContainer.decode(StageRecord.self, forKey: key) {
                     decodedRecords[stageId] = record
                 }
@@ -1227,7 +1237,7 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
             self.stageRecords = decodedRecords
         } else {
             let rawRecords = (try? c.decodeIfPresent([Int: StageRecord].self, forKey: .stageRecords)) ?? [:]
-            self.stageRecords = rawRecords.filter { $0.key >= 1 && $0.key <= 30 }
+            self.stageRecords = rawRecords.filter { $0.key >= 1 }
         }
 
         self.endlessHighScore = max(0, (try? c.decodeIfPresent(Int.self, forKey: .endlessHighScore)) ?? 0)
@@ -1394,19 +1404,19 @@ public struct PlayerProgress: Equatable, Codable, Sendable {
     }
 
     public func isStageUnlocked(_ stageId: Int, unlockAll: Bool) -> Bool {
-        if stageId < 1 || stageId > 30 { return false }
+        if stageId < 1 { return false }
         if unlockAll { return true }
         return stageId <= highestUnlockedStage
     }
 
     public mutating func recordStageWin(stageId: Int, score: Int, stars: Int) {
-        guard stageId >= 1 && stageId <= 30 else { return }
+        guard stageId >= 1 else { return }
         let clampedStars = min(3, max(1, stars))
         let existing = stageRecords[stageId]
         let bestScore = max(existing?.bestScore ?? 0, max(0, score))
         let bestStars = max(existing?.stars ?? 0, clampedStars)
         stageRecords[stageId] = StageRecord(bestScore: bestScore, stars: bestStars)
-        if stageId >= highestUnlockedStage && stageId < 30 {
+        if stageId >= highestUnlockedStage {
             highestUnlockedStage = stageId + 1
         }
         consecutiveFailuresByStage.removeValue(forKey: stageId)

@@ -212,11 +212,21 @@ struct BubbleCanvasView: View {
         let next = engine.nextBubble.accessibilityName
         var parts: [String] = []
         if let booster = engine.equippedBooster {
-            parts.append(booster == .superBeam ? "Super Beam equipped" : "Column Beam equipped")
+            parts.append("\(booster.displayName) equipped")
             parts.append(aimAccessibilityDescription)
             if let guide = appState.cachedAimGuide() {
-                let n = guide.predictedBeamCoords.count
-                parts.append("targeting \(n) \(n == 1 ? "bubble" : "bubbles")")
+                let targetCount: Int
+                switch booster {
+                case .beam, .superBeam:
+                    targetCount = guide.predictedBeamCoords.count
+                case .bomb:
+                    targetCount = guide.predictedBlastCoords.count
+                case .rowLightning:
+                    targetCount = guide.predictedRowCoords.count
+                case .rainbow:
+                    targetCount = guide.predictedMatchCoords.count
+                }
+                parts.append("targeting \(targetCount) \(targetCount == 1 ? "bubble" : "bubbles")")
             }
         } else {
             parts.append("Current bubble \(current)")
@@ -273,16 +283,6 @@ struct BubbleCanvasView: View {
         )
     }
 
-    private func beamScreenPos(layout: BoardLayout) -> CGPoint {
-        let comp = companionScreenPos(layout: layout)
-        let base = layout.toScreenPoint(AppState.beamMeterBoardPoint)
-        let minSeparation: CGFloat = 48
-        if hypot(base.x - comp.x, base.y - comp.y) < minSeparation {
-            return CGPoint(x: max(base.x, comp.x + minSeparation), y: comp.y - 18)
-        }
-        return base
-    }
-
     private func swapButtonScreenPos(layout: BoardLayout) -> CGPoint {
         let groupCenter = swapScreenPos(layout: layout)
         let bubbleSize = min(max(26, layout.scale * 1.95), 42)
@@ -307,7 +307,6 @@ struct BubbleCanvasView: View {
 
         return ZStack {
             if let equipped = armed, engine.status == .ready {
-                let isSuper = equipped == .superBeam
                 let ringColor: Color = {
                     switch equipped {
                     case .superBeam: return BubblePalette.superBeamGold
@@ -320,7 +319,7 @@ struct BubbleCanvasView: View {
                 Button {
                     appState.cancelBooster()
                 } label: {
-                    Label("Cancel \(isSuper ? "Super Beam" : equipped.rawValue.capitalized)", systemImage: "xmark.circle.fill")
+                    Label("Cancel \(equipped.displayName)", systemImage: "xmark.circle.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
@@ -330,7 +329,7 @@ struct BubbleCanvasView: View {
                         .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Cancel \(isSuper ? "Super Beam" : equipped.rawValue)")
+                .accessibilityLabel("Cancel \(equipped.displayName)")
                 .accessibilityHint("Unequips booster without spending inventory or charge")
                 .transition(.scale(scale: 0.88).combined(with: .opacity))
             } else {
@@ -488,35 +487,6 @@ struct BubbleCanvasView: View {
         .accessibilityLabel("\(isSuper ? "Super Beam" : kind.displayName) booster, \(freeReady ? "free charge ready" : "\(count) remaining")")
     }
 
-    private func needsStackedSuperBeam(layout: BoardLayout) -> Bool {
-        let swapButtonPos = swapButtonScreenPos(layout: layout)
-        let launcherPos = layout.toScreenPoint(HexGrid.launcherOrigin)
-        return launcherPos.x + 48 > swapButtonPos.x - 52
-    }
-
-    private func superBeamScreenPos(layout: BoardLayout) -> CGPoint {
-        let swapButtonPos = swapButtonScreenPos(layout: layout)
-        let launcherPos = layout.toScreenPoint(HexGrid.launcherOrigin)
-        let base = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x + 4.15, y: HexGrid.launcherOrigin.y - 0.15)
-        )
-        if layout.bottomReserve > 0 {
-            let stackedX = min(layout.boardRect.maxX - 34, max(launcherPos.x + 48, swapButtonPos.x))
-            return CGPoint(x: stackedX, y: layout.boardRect.maxY + layout.bottomReserve * 0.5)
-        }
-        let maxX = swapButtonPos.x - 52
-        let minX = launcherPos.x + 48
-        if minX <= maxX {
-            let preferredX = (launcherPos.x + swapButtonPos.x) * 0.5
-            let clampedX = min(maxX, max(minX, preferredX))
-            let minY = layout.toScreenY(HexGrid.dangerLineY) + 24
-            return CGPoint(x: clampedX, y: max(minY, base.y))
-        }
-        // Fallback if called without a reserved bottom strip.
-        let stackedX = min(layout.boardRect.maxX - 34, max(launcherPos.x + 48, swapButtonPos.x))
-        return CGPoint(x: stackedX, y: swapButtonPos.y - 52)
-    }
-
     private func swapScreenPos(layout: BoardLayout) -> CGPoint {
         let bubbleSize = min(max(26, layout.scale * 1.95), 42)
         let showDoublePeek = appState.engine.companionTrait == .doublePeek && appState.engine.upcomingBubble != nil
@@ -599,168 +569,6 @@ struct BubbleCanvasView: View {
         .position(pos)
         .accessibilityLabel("\(companion.name) the \(companion.species)")
         .accessibilityHint("Tap to hear \(companion.name)'s call")
-    }
-
-    private func beamOverlay(layout: BoardLayout) -> some View {
-        let pos = beamScreenPos(layout: layout)
-        let size = min(max(26, layout.scale * 1.85), 38)
-        let engine = appState.engine
-        let ready = engine.beamReady && engine.status == .ready
-        let equipped = engine.equippedBooster == .beam
-        let progressFrac = min(1.0, Double(engine.beamCharge) / Double(max(1, engine.beamChargeThreshold)))
-        let pulseScale: CGFloat = (!reduceMotion && appState.isBeamReadyPulsing) ? 1.12 : 1.0
-
-        return Group {
-            if ready {
-                Button {
-                    appState.equipBeam()
-                } label: {
-                    VStack(spacing: 2) {
-                        ZStack {
-                            Circle()
-                                .fill(BubblePalette.beamCyan.opacity(equipped ? 0.42 : 0.25))
-                                .frame(width: size + 8, height: size + 8)
-                            Circle()
-                                .stroke(
-                                    equipped ? Color.white : BubblePalette.beamCyan,
-                                    lineWidth: equipped ? 2.6 : 2.0
-                                )
-                                .frame(width: size + 6, height: size + 6)
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: size * 0.48, weight: .black))
-                                .foregroundStyle(colorScheme == .dark ? Color.white : Color(red: 0.04, green: 0.34, blue: 0.52))
-                        }
-                        Text("Beam")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(colorScheme == .dark ? BubblePalette.beamCyan : Color(red: 0.04, green: 0.36, blue: 0.56))
-                            .lineLimit(1)
-                    }
-                    .scaleEffect(pulseScale)
-                    .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.65), value: appState.isBeamReadyPulsing)
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Equip Column Beam")
-                .accessibilityHint("Equips a straight piercing laser column through the bubble stack")
-            } else {
-                VStack(spacing: 2) {
-                    ZStack {
-                        Circle()
-                            .stroke(
-                                colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14),
-                                lineWidth: 3.0
-                            )
-                            .frame(width: size, height: size)
-                        Circle()
-                            .trim(from: 0, to: progressFrac)
-                            .stroke(
-                                BubblePalette.beamCyan,
-                                style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: size, height: size)
-                        Text("\(engine.beamCharge)/\(engine.beamChargeThreshold)")
-                            .font(.system(size: max(9, size * 0.28), weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.primary)
-                    }
-                    Text("Beam")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Column Beam charge: \(engine.beamCharge) of \(engine.beamChargeThreshold) bubbles")
-            }
-        }
-        .position(pos)
-    }
-
-    private func superBeamOverlay(layout: BoardLayout) -> some View {
-        let pos = superBeamScreenPos(layout: layout)
-        let size = min(max(26, layout.scale * 1.85), 38)
-        let equipped = appState.engine.equippedBooster == .superBeam
-
-        return Button {
-            appState.equipSuperBeam()
-        } label: {
-            VStack(spacing: 2) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    BubblePalette.superBeamGold.opacity(equipped ? 0.55 : 0.35),
-                                    BubblePalette.beamCyan.opacity(equipped ? 0.45 : 0.26),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: size + 8, height: size + 8)
-                    Circle()
-                        .stroke(
-                            equipped ? Color.white : BubblePalette.superBeamGold,
-                            lineWidth: equipped ? 2.8 : 2.0
-                        )
-                        .frame(width: size + 6, height: size + 6)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: size * 0.48, weight: .bold))
-                        .foregroundStyle(colorScheme == .dark ? BubblePalette.superBeamGold : Color(red: 0.58, green: 0.30, blue: 0.02))
-                }
-                Text("Super Beam")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(
-                        BubblePalette.highlightTextColor(
-                            dark: colorScheme == .dark,
-                            increaseContrast: increaseContrast
-                        )
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .frame(minWidth: 44, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .position(pos)
-        .accessibilityLabel("Equip Super Beam")
-        .accessibilityHint("Equips a wide golden-cyan win-streak laser beam")
-    }
-
-    private func cancelBoosterOverlay(layout: BoardLayout) -> some View {
-        // Sits cleanly along the bottom basket center bar (like Bubble Pop!) with zero overlap on boosters or playable rows
-        let rawPos = layout.toScreenPoint(
-            Point2D(x: HexGrid.launcherOrigin.x, y: HexGrid.bucketTopY + 0.80)
-        )
-        let pos = CGPoint(x: rawPos.x, y: min(layout.boardRect.maxY - 22, rawPos.y))
-        let isSuper = appState.engine.equippedBooster == .superBeam
-        let ringColor = isSuper ? BubblePalette.superBeamGold : BubblePalette.beamCyan
-
-        return Button {
-            appState.cancelBooster()
-        } label: {
-            Label("Cancel", systemImage: "xmark.circle.fill")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(
-                    Color.black.opacity(colorScheme == .dark ? 0.92 : 0.88),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(ringColor, lineWidth: increaseContrast ? 2.4 : 1.8)
-                )
-                .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
-                .frame(minWidth: 64, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .position(pos)
-        .accessibilityLabel("Cancel \(isSuper ? "Super Beam" : "Column Beam")")
-        .accessibilityHint("Unequips the active beam without spending charge or streak")
     }
 
     private func swapOverlay(layout: BoardLayout) -> some View {

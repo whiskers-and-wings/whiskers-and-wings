@@ -140,10 +140,29 @@ struct SettingsView: View {
                             .onChange(of: appState.preferences.unlockAllStages) { _, _ in
                                 appState.savePreferences()
                             }
-                        Text("Jump freely to any of the 30 stages, 18 sanctuary companions, and 84 naturalist facts.")
+                        Text("Jump freely to any of the 30 curated stages, Infinite Chapters (Stage 31+), 18 sanctuary companions, and 84 naturalist facts.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Curated Pack Milestone")
+                                .font(.subheadline.weight(.medium))
+                            Picker("Curated Pack Milestone", selection: $appState.preferences.packMilestoneChoice) {
+                                Text("Ask Once").tag(PackMilestoneChoice.unasked)
+                                Text("Always").tag(PackMilestoneChoice.alwaysAskOnPackEnd)
+                                Text("Off").tag(PackMilestoneChoice.neverAsk)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .onChange(of: appState.preferences.packMilestoneChoice) { _, _ in
+                                appState.savePreferences()
+                            }
+                            Text("Zero background telemetry. Controls whether clearing Stage 30 offers a manual draft note containing only pack=curated-v1.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if appState.preferences.unlockAllStages {
                             Label("Sandbox Mode Active — all stages & companions are temporarily unlocked.", systemImage: "lock.open.fill")
                                 .font(.caption.weight(.semibold))
@@ -159,8 +178,8 @@ struct SettingsView: View {
 
                     sectionCard(title: "Controls") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Touch / Mouse: Drag to aim with 1-bounce preview, release to shoot. Drag below the cannon to cancel.")
-                            Text("Keyboard (Mac): Left / Right aim (hold Shift for 1° fine aim), Up or Return fire, Space swap, Tab move focus, B Column Beam, S Super Beam, F smart Beam toggle, C or Esc cancel Beam, P pause, R restart.")
+                            Text("Touch / Mouse: Drag to aim with 2-bounce preview, release to shoot. Tap the launcher ring to swap, or drag below the cannon to cancel.")
+                            Text("Keyboard (Mac): Left / Right aim (hold Shift for 1° fine aim), Up or Return fire, Space swap, Tab move focus, 1–4 Booster Dock, B Column Beam, S Super Beam, F smart Beam toggle, C or Esc cancel booster, P pause, R restart.")
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)

@@ -34,6 +34,15 @@ cp PrivacyInfo.xcprivacy "$staging/Contents/Resources/PrivacyInfo.xcprivacy"
 if [ -f Resources/AppIcon.icns ]; then
     cp Resources/AppIcon.icns "$staging/Contents/Resources/AppIcon.icns"
 fi
+if [ -d Sources/WhiskersCore/Resources ]; then
+    (
+        shopt -s nullglob
+        level_files=(Sources/WhiskersCore/Resources/*.json)
+        if [ "${#level_files[@]}" -gt 0 ]; then
+            cp "${level_files[@]}" "$staging/Contents/Resources/"
+        fi
+    )
+fi
 if [ -d Resources/Art ]; then
     mkdir -p "$staging/Contents/Resources/Art"
     (

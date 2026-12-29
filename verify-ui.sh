@@ -8,6 +8,7 @@ build_dir="$build_root/Build/ProductUI.noindex"
 out_dir="${1:-$build_root/Build/ProductUISnapshots}"
 clang_cache="$build_root/Cache/clang"
 mkdir -p "$build_dir" "$out_dir" "$clang_cache"
+cp Sources/WhiskersCore/Resources/curated_campaign.json "$build_dir/curated_campaign.json"
 
 export CLANG_MODULE_CACHE_PATH="$clang_cache"
 export SWIFT_MODULECACHE_PATH="$clang_cache"

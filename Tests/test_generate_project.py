@@ -30,6 +30,7 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn("Sources/WhiskersCore/DeterministicRNG.swift", first)
             self.assertIn("Sources/WhiskersAndWings/WhiskersAndWingsApp.swift", first)
             self.assertIn("Sources/WhiskersAndWings/ContentView.swift", first)
+            self.assertIn("Sources/WhiskersCore/Resources/curated_campaign.json", first)
             self.assertIn("PrivacyInfo.xcprivacy", first)
             self.assertIn('IPHONEOS_DEPLOYMENT_TARGET = "17.0"', first)
             self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "local.whiskersandwings.app"', first)
