@@ -527,6 +527,7 @@ public final class AppState: ObservableObject {
     }
 
     public func cancelPendingRunStart() {
+        guard pendingRunStart != nil else { return }
         pendingRunStart = nil
     }
 

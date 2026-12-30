@@ -337,13 +337,18 @@ struct BubbleCanvasView: View {
                     Label("Cancel \(equipped.displayName)", systemImage: "xmark.circle.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
                         .frame(minWidth: 120, minHeight: 44)
                         .background(Color.black.opacity(colorScheme == .dark ? 0.90 : 0.86), in: Capsule())
                         .overlay(Capsule().stroke(ringColor, lineWidth: increaseContrast ? 2.4 : 1.8))
                         .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
                 }
                 .buttonStyle(.plain)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .padding(.horizontal, 12)
                 .accessibilityLabel("Cancel \(equipped.displayName)")
                 .accessibilityHint("Unequips booster without spending inventory or charge")
                 .accessibilityIdentifier("game.cancelBoosterButton")
@@ -407,10 +412,10 @@ struct BubbleCanvasView: View {
                 )
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .transaction { if reduceMotion { $0.animation = nil } }
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .frame(height: 56)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.large)
-        .frame(height: 56)
         .position(x: layout.boardRect.midX, y: dockY)
     }
 

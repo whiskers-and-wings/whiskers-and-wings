@@ -65,14 +65,44 @@ final class ButtonInteractionUITests: XCTestCase {
     private func assertMinHitTarget(
         _ element: XCUIElement,
         minSize: CGFloat = 44.0,
+        requireHittable: Bool = true,
         timeout: TimeInterval = 5.0,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing element \(element.identifier)", file: file, line: line)
+        if requireHittable {
+            XCTAssertTrue(waitForHittable(element, timeout: timeout), "Element \(element.identifier) is not hittable (frame=\(element.frame))", file: file, line: line)
+        }
         let frame = element.frame
-        XCTAssertGreaterThanOrEqual(frame.width, minSize - 0.5, "Element \(element.identifier) width \(frame.width) < \(minSize)", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(frame.height, minSize - 0.5, "Element \(element.identifier) height \(frame.height) < \(minSize)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.width, minSize, "Element \(element.identifier) width \(frame.width) < \(minSize)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, minSize, "Element \(element.identifier) height \(frame.height) < \(minSize)", file: file, line: line)
+    }
+
+    private func assertWindowOrientation(
+        on app: XCUIApplication,
+        landscape: Bool,
+        timeout: TimeInterval = 5.0,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: timeout), "Missing app window", file: file, line: line)
+        let deadline = Date().addingTimeInterval(timeout)
+        var frame = window.frame
+        while Date() < deadline {
+            let matches = landscape ? (frame.width > frame.height) : (frame.height > frame.width)
+            if matches {
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            frame = window.frame
+        }
+        if landscape {
+            XCTAssertGreaterThan(frame.width, frame.height, "Expected landscape window, got frame=\(frame)", file: file, line: line)
+        } else {
+            XCTAssertGreaterThan(frame.height, frame.width, "Expected portrait window, got frame=\(frame)", file: file, line: line)
+        }
     }
 
     private func runAccessibilityAudit(
@@ -84,9 +114,9 @@ final class ButtonInteractionUITests: XCTestCase {
         if #available(iOS 17.0, *) {
             do {
                 // Exclude .contrast, .dynamicType, and .textClipped due to iOS 27 Simulator SwiftUI
-                // heuristic false positives over gradients/backdrops, serif bounding boxes, and the
-                // intentionally height-capped 56pt canvas Booster Dock (verified separately via
-                // verify-ui.sh snapshots and axe AX5 + Increase Contrast checks).
+                // heuristic false positives over gradients/backdrops and serif bounding boxes;
+                // the compact 4-slot Booster Dock and star bar also intentionally cap Dynamic Type
+                // at .large (tracked in docs/DESIGN.md).
                 try app.performAccessibilityAudit(
                     for: [.elementDetection, .hitRegion, .sufficientElementDescription, .trait]
                 ) { issue in
@@ -112,8 +142,12 @@ final class ButtonInteractionUITests: XCTestCase {
         continueAfterFailure = true
         defer { continueAfterFailure = previousContinue }
 
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+
         let app = launch(preset: "home-clean")
         XCTAssertTrue(app.staticTexts["Whiskers & Wings"].waitForExistence(timeout: 4))
+        assertWindowOrientation(on: app, landscape: false)
 
         for id in ["home.settingsButton", "home.companionButton", "home.playStageButton", "home.dailyButton", "home.endlessButton"] {
             assertMinHitTarget(app.buttons[id])
@@ -128,7 +162,9 @@ final class ButtonInteractionUITests: XCTestCase {
         }
         runAccessibilityAudit(on: app, context: "Home portrait")
 
-        tapWhenHittable(app.buttons["home.settingsButton"])
+        let settingsBtn = app.buttons["home.settingsButton"]
+        scrollToHittable(settingsBtn, app: app, direction: "down")
+        tapWhenHittable(settingsBtn)
         XCTAssertTrue(app.staticTexts["Settings & Accessibility"].waitForExistence(timeout: 4))
         assertMinHitTarget(app.buttons["settings.homeButton"])
         runAccessibilityAudit(on: app, context: "Settings portrait")
@@ -137,6 +173,7 @@ final class ButtonInteractionUITests: XCTestCase {
 
         let playApp = launch(preset: "play-stage1-boosters")
         XCTAssertTrue(playApp.buttons["game.pauseButton"].waitForExistence(timeout: 4))
+        assertWindowOrientation(on: playApp, landscape: false)
         for id in [
             "game.homeButton",
             "game.pauseButton",
@@ -149,6 +186,9 @@ final class ButtonInteractionUITests: XCTestCase {
         ] {
             assertMinHitTarget(playApp.buttons[id])
         }
+        tapWhenHittable(playApp.buttons["game.booster.rowLightning"])
+        assertMinHitTarget(playApp.buttons["game.cancelBoosterButton"])
+        tapWhenHittable(playApp.buttons["game.cancelBoosterButton"])
         runAccessibilityAudit(on: playApp, context: "Gameplay portrait")
 
         let sanctuaryApp = launch(preset: "sanctuary-unlocked")
@@ -160,18 +200,21 @@ final class ButtonInteractionUITests: XCTestCase {
         runAccessibilityAudit(on: worldsApp, context: "Worlds portrait")
 
         if UIDevice.current.userInterfaceIdiom == .pad {
-            defer { XCUIDevice.shared.orientation = .portrait }
             XCUIDevice.shared.orientation = .landscapeLeft
 
             let homeLandscape = launch(preset: "home-clean")
             XCTAssertTrue(homeLandscape.staticTexts["Whiskers & Wings"].waitForExistence(timeout: 4))
+            assertWindowOrientation(on: homeLandscape, landscape: true)
             for id in ["home.settingsButton", "home.companionButton", "home.playStageButton"] {
-                assertMinHitTarget(homeLandscape.buttons[id])
+                let btn = homeLandscape.buttons[id]
+                scrollToHittable(btn, app: homeLandscape)
+                assertMinHitTarget(btn)
             }
             runAccessibilityAudit(on: homeLandscape, context: "Home landscape (iPad)")
 
             let playLandscape = launch(preset: "play-stage1-boosters")
             XCTAssertTrue(playLandscape.buttons["game.pauseButton"].waitForExistence(timeout: 4))
+            assertWindowOrientation(on: playLandscape, landscape: true)
             for id in [
                 "game.homeButton",
                 "game.pauseButton",

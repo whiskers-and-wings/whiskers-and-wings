@@ -7,6 +7,7 @@ public struct ContentView: View {
     @ObservedObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isReplaceSavedRunAlertPresented: Bool = false
 
     public init(appState: AppState) {
         self.appState = appState
@@ -41,16 +42,22 @@ public struct ContentView: View {
         #endif
         .onAppear {
             appState.reduceMotionEnabled = reduceMotion
+            isReplaceSavedRunAlertPresented = (appState.pendingRunStart != nil)
         }
         .onChange(of: reduceMotion) { _, newValue in
             appState.reduceMotionEnabled = newValue
         }
+        .onChange(of: appState.pendingRunStart) { _, newValue in
+            isReplaceSavedRunAlertPresented = (newValue != nil)
+        }
+        .onChange(of: isReplaceSavedRunAlertPresented) { _, presented in
+            if !presented && appState.pendingRunStart != nil {
+                appState.cancelPendingRunStart()
+            }
+        }
         .alert(
             "Replace Saved Run?",
-            isPresented: Binding(
-                get: { appState.pendingRunStart != nil },
-                set: { if !$0 { appState.cancelPendingRunStart() } }
-            )
+            isPresented: $isReplaceSavedRunAlertPresented
         ) {
             Button("Start New Run", role: .destructive) {
                 appState.confirmPendingRunStart()
