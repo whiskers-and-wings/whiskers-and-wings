@@ -23,40 +23,40 @@ Everything needed to fill out **App Store Connect**, **TestFlight**, **App Priva
 
 ## 2. Version Listing (iOS App → 0.4.0)
 
-### Promotional Text (`166 / 170` chars)
+### Promotional Text (`144 / 170` chars)
 ```text
-Aim sea-glass bubbles through 30 tall scrolling watercolor stages, charge piercing Beams, welcome 18 companions & read 84 wildlife facts. Offline and ad-free on Apple.
+Bank sea-glass bubbles through watercolor stages to welcome sanctuary companions and read animal facts + Infinite Chapters. Offline and ad-free.
 ```
 
-### Description (`~2,690 / 4,000` chars)
+### Description (`3,197 / 4,000` chars)
 ```text
-Whiskers & Wings is a watercolor animal-sanctuary bubble shooter built natively for iPhone, iPad, and Mac. Aim luminous sea-glass bubbles through tall scrolling bamboo groves, sunlit lofts, and blossom canopies to welcome 18 collectible companions and fill an illustrated naturalist Field Guide.
+Whiskers & Wings is a watercolor animal-sanctuary bubble shooter built natively for iPhone and iPad. Aim luminous sea-glass bubbles through tall scrolling bamboo groves, sunlit lofts, and blossom canopies to welcome 18 collectible companions and fill an illustrated naturalist Field Guide.
 
-TACTILE AIMING, PIERCING BEAMS & BIG AVALANCHE DROPS
-• Live trajectory guide traces wall bounces, highlights your exact landing hex, and previews the matching cluster before you release.
-• Scroll upward through tall 18–24 row handcrafted boards as you clear lower clusters, revealing hidden upper pockets and bank corridors.
-• Detach hanging overhangs to send clusters bouncing and splashing into five foraging floor baskets (50, 100, 250, 100, and 50 points) while charging your Beam meter.
-• Clear 18 bubbles to charge a piercing Column Beam (with live laser preview and Cancel button), or win 3 stages in a row to start your next stage with a wide Super Beam that slices straight through Stone blockers and Frosted Ice.
-• Master Frosted Ice, Lightning rows, Chameleon tiles, Rainbow wildcards, and Bomb blasts across all 30 stages.
+TACTILE AIMING, 4-SLOT BOOSTER DOCK & BIG AVALANCHE DROPS
+• Live 2-bounce trajectory guide traces wall ricochets, highlights your exact landing hex, and previews your matching cluster before you release.
+• Scroll upward through tall 18–24 row boards as you clear lower clusters, revealing hidden upper pockets and bank corridors.
+• Detach hanging overhangs to send clusters bouncing into five foraging floor baskets (50, 100, 250, 100, and 50 points).
+• Charge and equip four offline boosters from your dock: drop 20 bubbles for a 2-ring Bomb, bridge colors with Rainbow wildcards, sweep a row with Row Lightning, chain 7 popping shots for a piercing Column Beam, or win 3 stages in a row to start your next stage with a wide Super Beam.
+• Master 12 special blocks including Frosted Ice, Stone blockers, Wood crates, Clouds, Chameleon tiles, Ghosts, Duo shells, Paint splashes, Black Holes, and Move Modifiers.
 
 MY SANCTUARY & 18 COLLECTIBLE COMPANIONS
 • Explore three painted sanctuary worlds led by Rusty the Red Panda, Mochi the Cat, and Pip the Eastern Bluebird.
-• Earn 18 animal companions through playful skill goals including avalanche drops, bank shots, 3-star clears, Daily Challenge streaks, and Endless milestones.
-• Visit My Sanctuary to see your collected animals in their habitats, and swap any companion beside your launcher with optional subtle perks.
+• Welcome 18 animal companions through playful skill goals including avalanche drops, bank shots, 3-star clears, Daily Challenge streaks, and Endless milestones.
+• Visit My Sanctuary to see your collected animals in their habitats, hear their synthesized calls, and swap any companion beside your launcher with optional gentle traits.
 
 ILLUSTRATED FIELD GUIDE (84 REAL ANIMAL FACTS)
 • Collect 84 joyful, funny, scientifically accurate naturalist cards covering animal quirks, senses, courtship rituals, and surprising evolutionary links to humans.
 • Learn about red panda "huff-quacks," why cats recognize their own names even when ignoring you, and how Gentoo penguins propose with smooth pebbles.
 
-THREE MODES TO PLAY ANYTIME
-• 30 Handcrafted Stages: Tall scrolling board clears, Firefly Lantern rescues, and calm shot-limit zen puzzles across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.
+ENDLESS WAYS TO PLAY ANYTIME
+• 30 Curated Stages + Seamless Infinite Chapters (Stage 31+): Tall scrolling board clears, Firefly Lantern rescues, calm shot-limit zen puzzles, and clear-top-row challenges across Red Panda Grove, Sunlit Cat Loft, and Songbird Canopy.
 • Daily Seeded Challenge: One fresh offline 20-row scrolling puzzle per calendar day with streak tracking and a featured animal fact.
 • Endless Arcade: Continuous play with replayable seeds, combo multipliers, and personal best tracking.
 
 OFFLINE, PRIVATE & ACCESSIBLE
-• Runs 100% offline with all progress and streaks saved locally on your device. Every mode and companion ships inside the app, ad-free and private.
+• Runs 100% offline with all progress and streaks saved locally on your device. Every mode, booster, and companion ships inside the app—zero ads, zero accounts, and zero in-app purchases.
 • Real-time synthesized sound effects and a whisper-soft ambient sanctuary pad tuned to each world, with independent audio and haptics controls.
-• Full Apple Accessibility: VoiceOver playfield summaries (including equipped Beams and hidden scroll rows), adjustable aiming, and custom actions; Differentiate Without Color naturalist emblems; Reduce Motion; Increase Contrast; Dynamic Type; Light and Dark modes; and full keyboard play on Mac.
+• Full Apple Accessibility: VoiceOver playfield summaries (including equipped boosters and hidden scroll rows), adjustable aiming, and custom actions; Differentiate Without Color naturalist emblems; Reduce Motion; Increase Contrast; Dynamic Type; and Light and Dark modes.
 ```
 
 ### Keywords (`99 / 100` chars)
@@ -76,11 +76,12 @@ cozy,puzzle,pop,arcade,offline,animal,sanctuary,bird,cat,panda,nature,daily,rela
 ```text
 What's New in Whiskers & Wings 0.4.0:
 
-• Bubble-Charged Column Beam: Clear 18 bubbles to charge a piercing laser beam with a live trajectory preview and Cancel button to slice through a narrow column.
-• Win-Streak Super Beam: Win 3 levels in a row to start your next stage with a radiant wide Super Beam that blasts a broader column through Stone and Ice.
-• Snappier Shots & Lively Falling Cascades: Faster shot speed, crisp burst flashes, per-bubble floating score popups, bold Combo banners, bouncing foraging-basket drops, and glowing energy orbs curving into your Beam meter.
-• Tall Scrolling Levels: Explore 18–24 row handcrafted stages (and 20-row Daily Challenges) that smoothly scroll upward as you clear the lower canopy.
-• Accessibility & Polish: Refined narrow-iPhone controls, high-contrast basket labels, upgraded VoiceOver beam/scroll summaries, and Chameleon non-color symbols.
+• 4-Slot Offline Booster Dock: Drop 20 bubbles to charge a 2-ring Bomb, bridge colors with Rainbow wildcards, sweep rows with Row Lightning, chain 7 popping shots for a piercing Column Beam, or win 3 stages in a row to start your next stage with a wide Super Beam.
+• 12 Special Blocks & Obstacles: Master Frosted Ice, Stone blockers, Wood crates, Clouds, Chameleon tiles, Ghosts, Duo shells, Paint splashes, Black Holes, and Move Modifiers.
+• 2-Bounce Aim & Orbit-Swap Launcher: Live 2-bounce trajectory preview with cluster/blast/beam indicators, tap-to-swap curved orbit animation, reload glide, and shot counter inside the launcher ring.
+• 30 Curated Stages + Seamless Infinite Chapters (Stage 31+): Tall 18–24 row scrolling boards with smooth upward panning, Firefly Lantern rescues, calm Zen shot-limit puzzles, and clear-top-row challenges.
+• 32-Voice Procedural Audio & Haptics: Real-time synthesized sound effects (including ascending pop chimes, obstacle/booster cues, and species calls) plus tactile haptics and ambient sanctuary pads.
+• Accessibility & Polish: Refined narrow-iPhone controls, high-contrast basket labels, upgraded VoiceOver booster/scroll summaries, and non-color emblems across all special blocks.
 ```
 
 ---
@@ -103,11 +104,34 @@ What's New in Whiskers & Wings 0.4.0:
 
 - **Sign-in required:** `No` (unchecked)
 - **Contact Information:** Your name, phone number, and email.
+- **Attachment:** Physical-device screen recording (`.mp4`/`.mov`, under 500 MB) captured on a real iOS device starting from Home Screen launch.
 - **Notes for App Review:**
 ```text
-Whiskers & Wings is a 100% offline bubble shooter with no accounts, no network requests, no ads, and no in-app purchases.
+Updated submission to version 0.4.0 (Build 2) and added all requested details below and to App Review Information Notes.
 
-To quickly inspect all three worlds (Red Panda Grove, Sunlit Cat Loft, Songbird Canopy), all 30 stages (including Firefly Lantern Rescue on Stage 2 and Zen Shot-Limit puzzles), My Sanctuary (18 companions), and the Field Guide, open Settings and toggle "Unlock All Stages" on.
+1. Physical-Device Screen Recording:
+Attached (captured on a physical iOS device running the latest iOS). The video starts from the Home Screen launching Whiskers & Wings and walks through playing a stage (aiming, popping bubbles, basket drops, and using a booster).
+- Account registration, login, and deletion: Not applicable (the app has no accounts or login).
+- User-generated content: Not applicable (the app has no user-generated content, messaging, or social features).
+- Paid content / features: Not applicable (all features are included offline with no paywalls or In-App Purchases).
+
+2. Purpose and Target Audience:
+Whiskers & Wings is a calm, offline, watercolor animal-sanctuary bubble-shooter puzzle game for general audiences (age 4+) who want an ad-free, privacy-respecting game with no accounts, energy timers, or subscriptions. Players solve hex-grid stages across three sanctuary worlds (30 curated stages plus seamless Infinite Chapters, a Daily Challenge, and Endless Arcade) to unlock 18 collectible wildlife companions and an 84-fact naturalist Field Guide.
+
+3. Setup and Accessing Main Features:
+No login, credentials, or sample files are required—every mode works immediately offline on launch. For quick review of all content (all 30 curated stages, Infinite Chapters 31+, all 18 companions in My Sanctuary, and all 84 facts in the Field Guide), open Settings from the Home screen and turn on "Unlock All Stages".
+
+4. External Services, Tools, or Platforms:
+None. Whiskers & Wings runs 100% locally on-device using standard Apple frameworks (SwiftUI, AVFoundation/AudioToolbox, CoreHaptics) and custom on-device procedural audio. It uses no backend servers, analytics, ad networks, AI services, payment processors, or third-party SDKs, and makes no automatic network requests. (Clearing Stage 30 offers a single optional, user-initiated mailto: draft for players who wish to email a request for more curated stages; nothing is sent automatically and this prompt can be dismissed or turned off in Settings.)
+
+5. Regional Differences:
+None. The app functions identically in all supported regions with no regional feature or content differences. (Vietnam is excluded under Pricing & Availability.)
+
+6. Regulated Industry / Protected Third-Party Material:
+Not applicable. The app does not operate in a regulated industry and contains only original code, original watercolor artwork, procedural audio, and general natural-history wildlife facts written for this app.
+
+7. In-App Purchases:
+None. The app has no In-App Purchases and no subscriptions.
 ```
 
 ---
@@ -116,17 +140,17 @@ To quickly inspect all three worlds (Red Panda Grove, Sunlit Cat Loft, Songbird 
 
 ### Beta App Description
 ```text
-Whiskers & Wings is an offline watercolor animal-sanctuary bubble shooter with 30 handcrafted stages, 18 collectible companions, an illustrated 84-fact naturalist Field Guide, Daily Challenge, and Endless Arcade.
+Whiskers & Wings is an offline watercolor animal-sanctuary bubble shooter with 30 curated stages + seamless Infinite Chapters (Stage 31+), 18 collectible companions, an illustrated 84-fact naturalist Field Guide, Daily Challenge, and Endless Arcade.
 ```
 
-### What to Test (v0.4.0 Build 1)
+### What to Test (v0.4.0 Build 2)
 ```text
-Thanks for testing Whiskers & Wings 0.4.0!
-• Tall scrolling levels: clear lower clusters and feel the viewport smoothly glide up to reveal hidden upper rows.
-• Bubble-charged Column Beam: clear 18 bubbles (misses keep your charge!), tap Beam to preview the laser column, try Cancel, and fire through Stone or Ice.
-• Win-streak Super Beam: win 3 stages in a row to unlock the wider golden-cyan Super Beam at the start of your next stage.
-• Falling bubble action & speed: enjoy the snappy shot speed, lively bouncing drops into the 5 foraging baskets, per-bubble popups, and energy orbs curving into your Beam meter.
-• Check sound effects (including new Beam / Super Beam chimes), haptics, My Sanctuary, and the Field Guide.
+Thanks for testing Whiskers & Wings 0.4.0 (Build 2)!
+• 4-slot offline Booster Dock: drop 20 bubbles to charge the 2-ring Bomb, try Rainbow and Row Lightning, chain 7 popping shots for the piercing Column Beam (with Cancel), and win 3 stages in a row to unlock the wider Super Beam.
+• 12 special blocks: encounter Frosted Ice, Stone blockers, Wood crates, Clouds, Chameleon tiles, Ghosts, Duo shells, Paint splashes, Black Holes, and Move Modifiers.
+• 2-bounce aim & orbit-swap launcher: test bank-shot trajectory previews, tapping the launcher ring to swap bubbles, reload glide, and the centered shot counter.
+• Tall scrolling stages & Infinite Chapters: clear lower clusters to scroll smoothly upward through 18–24 row boards, and continue seamlessly from Stage 30 into Infinite Chapters (Stage 31+).
+• 32-voice procedural audio & haptics: audition ascending pop chimes, obstacle/booster cues, species calls in My Sanctuary, ambient sanctuary pads, and the Field Guide.
 ```
 
 ### Inviting Family / Beta Testers
