@@ -48,19 +48,6 @@ struct BubbleCanvasView: View {
             let customBackdrop = ArtAssets.image(named: appState.engine.worldTheme.backdropAssetName)
 
             ZStack {
-                // Optional custom Wingspan habitat PNG subtly tinted inside the playfield frame
-                if let customBackdrop {
-                    customBackdrop
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: layout.boardRect.width, height: layout.boardRect.height)
-                        .opacity(colorScheme == .dark ? 0.24 : 0.30)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .position(x: layout.boardRect.midX, y: layout.boardRect.midY)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-
                 TimelineView(.animation(paused: isTimelinePaused)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
@@ -137,6 +124,25 @@ struct BubbleCanvasView: View {
                     #endif
                     .onChange(of: timeline.date) { _, newDate in
                         appState.tick(now: newDate)
+                    }
+                }
+                .background {
+                    // Optional custom Wingspan habitat PNG subtly tinted inside the playfield frame
+                    if let customBackdrop {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(.clear)
+                            .frame(width: layout.boardRect.width, height: layout.boardRect.height)
+                            .overlay {
+                                customBackdrop
+                                    .resizable()
+                                    .scaledToFill()
+                                    .opacity(colorScheme == .dark ? 0.24 : 0.30)
+                                    .accessibilityHidden(true)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .position(x: layout.boardRect.midX, y: layout.boardRect.midY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -341,7 +347,8 @@ struct BubbleCanvasView: View {
                 .accessibilityLabel("Cancel \(equipped.displayName)")
                 .accessibilityHint("Unequips booster without spending inventory or charge")
                 .accessibilityIdentifier("game.cancelBoosterButton")
-                .transition(.scale(scale: 0.88).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                .transaction { if reduceMotion { $0.animation = nil } }
             } else {
                 HStack(spacing: 8) {
                     dockSlotButton(
@@ -398,9 +405,11 @@ struct BubbleCanvasView: View {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .stroke(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12), lineWidth: 1.2)
                 )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transaction { if reduceMotion { $0.animation = nil } }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .frame(height: 56)
         .position(x: layout.boardRect.midX, y: dockY)
     }
@@ -450,19 +459,21 @@ struct BubbleCanvasView: View {
                     .overlay {
                         VStack(spacing: 1) {
                             Image(systemName: icon)
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.callout.weight(.bold))
                                 .foregroundStyle(available ? tint : .secondary)
+                                .accessibilityHidden(true)
                             Text(isSuper ? "Super" : kind.displayName)
-                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .font(.system(.caption2, design: .rounded, weight: .bold))
                                 .foregroundStyle(available ? .primary : .secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                                .minimumScaleFactor(0.72)
                         }
                     }
 
                 if freeReady {
                     Text(isSuper ? "★" : "FREE")
-                        .font(.system(size: 7.5, weight: .black, design: .rounded))
+                        .font(.system(.caption2, design: .rounded, weight: .black))
+                        .minimumScaleFactor(0.72)
                         .foregroundStyle(.black)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -470,7 +481,8 @@ struct BubbleCanvasView: View {
                         .offset(x: 4, y: -4)
                 } else {
                     Text("\(count)")
-                        .font(.system(size: 9, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(.caption2, design: .rounded, weight: .bold).monospacedDigit())
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(count > 0 ? .white : .secondary)
                         .frame(minWidth: 16, minHeight: 16)
                         .background(count > 0 ? tint.opacity(0.92) : Color.gray.opacity(0.45), in: Circle())
@@ -480,7 +492,8 @@ struct BubbleCanvasView: View {
             .overlay(alignment: .topLeading) {
                 if let comboBadge {
                     Text(comboBadge)
-                        .font(.system(size: 8.5, weight: .black, design: .rounded))
+                        .font(.system(.caption2, design: .rounded, weight: .black))
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -488,6 +501,7 @@ struct BubbleCanvasView: View {
                         .offset(x: -3, y: -6)
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, maxHeight: 46)
             .opacity(available ? 1.0 : 0.45)
         }
@@ -604,6 +618,7 @@ struct BubbleCanvasView: View {
                             diameter: bubbleSize * 0.78
                         )
                     }
+                    .accessibilityHidden(true)
                     Label("Swap", systemImage: "arrow.left.arrow.right")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.primary.opacity(0.82))
@@ -1871,6 +1886,7 @@ struct BubbleBadgeView: View {
             )
         }
         .frame(width: diameter, height: diameter)
+        .accessibilityHidden(true)
     }
 }
 

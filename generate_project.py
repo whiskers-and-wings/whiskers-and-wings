@@ -447,7 +447,8 @@ def generate_project(
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES">
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      disableMainThreadChecker = "NO">
       <Testables>{ui_test_testable_entry}
       </Testables>
    </TestAction>
@@ -460,7 +461,8 @@ def generate_project(
       ignoresPersistentStateOnLaunch = "NO"
       debugDocumentVersioning = "YES"
       debugServiceExtension = "internal"
-      allowLocationSimulation = "YES">
+      allowLocationSimulation = "YES"
+      disableMainThreadChecker = "NO">
       <BuildableProductRunnable
          runnableDebuggingMode = "0">
          <BuildableReference

@@ -33,6 +33,7 @@ struct SettingsView: View {
                 Text(appVersionLabel)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityLabel("Version \(appVersionNumber)")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
@@ -229,10 +230,14 @@ struct SettingsView: View {
         }
     }
 
-    private var appVersionLabel: String {
+    private var appVersionNumber: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let trimmed = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return "v\(trimmed.isEmpty ? "0.4.0" : trimmed)"
+        return trimmed.isEmpty ? "0.4.0" : trimmed
+    }
+
+    private var appVersionLabel: String {
+        "v\(appVersionNumber)"
     }
 
     private func accessibilityRow(title: String, active: Bool, detail: String) -> some View {

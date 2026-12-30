@@ -479,12 +479,13 @@ struct GameScreenView: View {
                         .frame(width: barW * fillFraction, height: 8)
                     ForEach([(p1, 1), (p2, 2), (1.0, 3)], id: \.1) { frac, idx in
                         Image(systemName: idx <= projected ? "star.fill" : "star")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(idx <= projected ? BubblePalette.superBeamGold : Color.secondary.opacity(0.55))
                             .position(x: barW * frac, y: 7)
                     }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .frame(height: 14)
 
             Text("\(score)/\(t3)")

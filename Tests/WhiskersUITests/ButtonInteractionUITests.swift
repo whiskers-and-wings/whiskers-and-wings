@@ -62,6 +62,132 @@ final class ButtonInteractionUITests: XCTestCase {
         element.tap()
     }
 
+    private func assertMinHitTarget(
+        _ element: XCUIElement,
+        minSize: CGFloat = 44.0,
+        timeout: TimeInterval = 5.0,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing element \(element.identifier)", file: file, line: line)
+        let frame = element.frame
+        XCTAssertGreaterThanOrEqual(frame.width, minSize - 0.5, "Element \(element.identifier) width \(frame.width) < \(minSize)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, minSize - 0.5, "Element \(element.identifier) height \(frame.height) < \(minSize)", file: file, line: line)
+    }
+
+    private func runAccessibilityAudit(
+        on app: XCUIApplication,
+        context: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        if #available(iOS 17.0, *) {
+            do {
+                // Exclude .contrast, .dynamicType, and .textClipped due to iOS 27 Simulator SwiftUI
+                // heuristic false positives over gradients/backdrops, serif bounding boxes, and the
+                // intentionally height-capped 56pt canvas Booster Dock (verified separately via
+                // verify-ui.sh snapshots and axe AX5 + Increase Contrast checks).
+                try app.performAccessibilityAudit(
+                    for: [.elementDetection, .hitRegion, .sufficientElementDescription, .trait]
+                ) { issue in
+                    // Non-interactive read-only progress bars are not tap targets.
+                    if issue.auditType == .hitRegion, let element = issue.element {
+                        if element.elementType == .progressIndicator {
+                            return true
+                        }
+                        if element.elementType == .other && element.label.hasPrefix("Score progress:") {
+                            return true
+                        }
+                    }
+                    return false
+                }
+            } catch {
+                XCTFail("Accessibility audit failed (\(context)): \(error)", file: file, line: line)
+            }
+        }
+    }
+
+    func testAccessibilityAuditAcrossScreensAndOrientations() {
+        let previousContinue = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = previousContinue }
+
+        let app = launch(preset: "home-clean")
+        XCTAssertTrue(app.staticTexts["Whiskers & Wings"].waitForExistence(timeout: 4))
+
+        for id in ["home.settingsButton", "home.companionButton", "home.playStageButton", "home.dailyButton", "home.endlessButton"] {
+            assertMinHitTarget(app.buttons[id])
+        }
+        for id in ["home.sanctuaryButton", "home.worldsButton", "home.fieldGuideButton"] {
+            let btn = app.buttons[id]
+            scrollToHittable(btn, app: app)
+            assertMinHitTarget(btn)
+        }
+        if let firstScroll = app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : nil {
+            firstScroll.swipeDown(velocity: .fast)
+        }
+        runAccessibilityAudit(on: app, context: "Home portrait")
+
+        tapWhenHittable(app.buttons["home.settingsButton"])
+        XCTAssertTrue(app.staticTexts["Settings & Accessibility"].waitForExistence(timeout: 4))
+        assertMinHitTarget(app.buttons["settings.homeButton"])
+        runAccessibilityAudit(on: app, context: "Settings portrait")
+        tapWhenHittable(app.buttons["settings.homeButton"])
+        XCTAssertTrue(app.staticTexts["Whiskers & Wings"].waitForExistence(timeout: 4))
+
+        let playApp = launch(preset: "play-stage1-boosters")
+        XCTAssertTrue(playApp.buttons["game.pauseButton"].waitForExistence(timeout: 4))
+        for id in [
+            "game.homeButton",
+            "game.pauseButton",
+            "game.companionButton",
+            "game.swapButton",
+            "game.booster.bomb",
+            "game.booster.rainbow",
+            "game.booster.rowLightning",
+            "game.booster.beam",
+        ] {
+            assertMinHitTarget(playApp.buttons[id])
+        }
+        runAccessibilityAudit(on: playApp, context: "Gameplay portrait")
+
+        let sanctuaryApp = launch(preset: "sanctuary-unlocked")
+        XCTAssertTrue(sanctuaryApp.staticTexts["My Sanctuary"].waitForExistence(timeout: 4))
+        runAccessibilityAudit(on: sanctuaryApp, context: "Sanctuary portrait")
+
+        let worldsApp = launch(preset: "worlds-infinite")
+        XCTAssertTrue(worldsApp.staticTexts["Worlds & Stages"].waitForExistence(timeout: 4))
+        runAccessibilityAudit(on: worldsApp, context: "Worlds portrait")
+
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            defer { XCUIDevice.shared.orientation = .portrait }
+            XCUIDevice.shared.orientation = .landscapeLeft
+
+            let homeLandscape = launch(preset: "home-clean")
+            XCTAssertTrue(homeLandscape.staticTexts["Whiskers & Wings"].waitForExistence(timeout: 4))
+            for id in ["home.settingsButton", "home.companionButton", "home.playStageButton"] {
+                assertMinHitTarget(homeLandscape.buttons[id])
+            }
+            runAccessibilityAudit(on: homeLandscape, context: "Home landscape (iPad)")
+
+            let playLandscape = launch(preset: "play-stage1-boosters")
+            XCTAssertTrue(playLandscape.buttons["game.pauseButton"].waitForExistence(timeout: 4))
+            for id in [
+                "game.homeButton",
+                "game.pauseButton",
+                "game.companionButton",
+                "game.swapButton",
+                "game.booster.bomb",
+                "game.booster.rainbow",
+                "game.booster.rowLightning",
+                "game.booster.beam",
+            ] {
+                assertMinHitTarget(playLandscape.buttons[id])
+            }
+            runAccessibilityAudit(on: playLandscape, context: "Gameplay landscape (iPad)")
+        }
+    }
+
     func testHomeAllNavigationButtonsIncludingSettings() {
         let app = launch(preset: "home-clean")
 

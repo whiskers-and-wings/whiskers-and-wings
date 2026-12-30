@@ -10,6 +10,7 @@ struct SanctuaryView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var inspectedAnimal: SanctuaryAnimal?
     @State private var deferredGoalDestination: UnlockDestination?
 
@@ -318,11 +319,13 @@ struct SanctuaryView: View {
                         Text(unlocked ? animal.name : "Hidden Visitor")
                             .font(.system(.subheadline, design: .serif, weight: .bold))
                             .foregroundStyle(unlocked ? .primary : .secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .minimumScaleFactor(0.82)
                         Text(unlocked ? animal.species : animal.habitatTag)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .minimumScaleFactor(0.82)
                     }
                     Spacer(minLength: 0)
                 }
@@ -335,7 +338,8 @@ struct SanctuaryView: View {
                         Text(isActive ? "Active Companion" : animal.trait.shortBadge)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(isActive ? highlight : textAccent)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .minimumScaleFactor(0.82)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 4) {

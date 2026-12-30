@@ -311,7 +311,6 @@ struct HomeView: View {
                 Text(dailyFact.body)
                     .font(.caption)
                     .foregroundStyle(.primary)
-                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(11)
@@ -370,7 +369,9 @@ struct HomeView: View {
                 Text(todayBest != nil ? "Best \(todayBest!)" : "\(friendlyDate) · Ready")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
@@ -402,7 +403,9 @@ struct HomeView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)

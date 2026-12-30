@@ -119,7 +119,9 @@ struct WhiskersAndWingsApp: App {
         }
         let preset = args[idx + 1]
         let suiteName = "local.whiskersandwings.uitest"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            preconditionFailure("Unable to initialize UserDefaults suite \(suiteName)")
+        }
         defaults.removePersistentDomain(forName: suiteName)
         let state = AppState(userDefaults: defaults, initialScreen: .home)
         state.enableVoiceOverAnnouncements = false
@@ -358,7 +360,9 @@ struct WhiskersAndWingsApp: App {
         }
         let preset = args[idx + 1]
         let suiteName = "local.whiskersandwings.simshot.\(preset)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            preconditionFailure("Unable to initialize UserDefaults suite \(suiteName)")
+        }
         defaults.removePersistentDomain(forName: suiteName)
         let state = AppState(userDefaults: defaults, initialScreen: .home)
         state.enableVoiceOverAnnouncements = false

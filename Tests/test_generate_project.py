@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import sys
 
@@ -77,6 +78,13 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn('buildForTesting = "YES"', scheme1)
             self.assertIn('buildForArchiving = "NO"', scheme1)
             self.assertIn("WhiskersAndWingsUITests.xctest", scheme1)
+            scheme_root = ET.fromstring(scheme1)
+            test_action = scheme_root.find("TestAction")
+            launch_action = scheme_root.find("LaunchAction")
+            self.assertIsNotNone(test_action)
+            self.assertIsNotNone(launch_action)
+            self.assertEqual(test_action.attrib.get("disableMainThreadChecker"), "NO")
+            self.assertEqual(launch_action.attrib.get("disableMainThreadChecker"), "NO")
 
     def test_ignores_stray_sources_outside_known_modules(self) -> None:
         with tempfile.TemporaryDirectory(prefix="whiskers-stray-") as tmp:

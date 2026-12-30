@@ -46,6 +46,9 @@ enum ArtAssets {
         return Image(nsImage: ns)
         #else
         guard let ui = UIImage(contentsOfFile: url.path) else { return nil }
+        if ui.imageOrientation == .up, let cg = ui.cgImage {
+            return Image(decorative: cg, scale: ui.scale)
+        }
         return Image(uiImage: ui)
         #endif
     }
