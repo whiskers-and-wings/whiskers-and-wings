@@ -7,6 +7,38 @@ python3 generate_project.py
 derived="$HOME/Library/Developer/Projects/WhiskersAndWings/Build/Simulator"
 mkdir -p "$derived"
 
+if [ "${1:-}" = '--test-ui' ]; then
+    device_id="${2:-}"
+    if [ -z "$device_id" ]; then
+        device_id=$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+data = json.load(sys.stdin)
+candidates = []
+for runtime, devices in data["devices"].items():
+    match = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)", runtime)
+    if not match:
+        continue
+    major, minor = int(match.group(1)), int(match.group(2))
+    if major < 17:
+        continue
+    for d in devices:
+        name = d.get("name", "")
+        if not name.startswith("iPhone ") or not d.get("isAvailable", True):
+            continue
+        preferred = 1 if name == "iPhone 18 Pro" else 0
+        candidates.append((major, minor, preferred, name, d["udid"]))
+if not candidates:
+    sys.exit("No available standard iPhone simulator on iOS 17+ found.")
+candidates.sort(reverse=True)
+print(candidates[0][4])
+')
+    fi
+    xcodebuild test -project WhiskersAndWings.xcodeproj -scheme WhiskersAndWings -configuration Debug \
+        -sdk iphonesimulator -destination "id=$device_id" \
+        -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO
+    exit 0
+fi
+
 xcodebuild -project WhiskersAndWings.xcodeproj -scheme WhiskersAndWings -configuration Debug \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build \

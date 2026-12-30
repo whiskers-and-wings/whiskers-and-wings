@@ -64,7 +64,12 @@ def generate_project(
     add_sources(sources_dir / "WhiskersAndWings", {".swift"}, app_files, app_builds)
     add_sources(sources_dir / "WhiskersAudioDSP", {".c"}, app_files, app_builds)
 
-    files: list[str] = core_files + app_files
+    ui_test_files: list[str] = []
+    ui_test_builds: list[str] = []
+    ui_tests_dir = root / "Tests" / "WhiskersUITests"
+    if ui_tests_dir.is_dir():
+        add_sources(ui_tests_dir, {".swift"}, ui_test_files, ui_test_builds)
+    files: list[str] = core_files + app_files + ui_test_files
 
     resource_builds: list[str] = []
     privacy_path = root / "PrivacyInfo.xcprivacy"
@@ -133,9 +138,18 @@ def generate_project(
         "isa = PBXFileReference; explicitFileType = wrapper.application; "
         "path = WhiskersAndWings.app; sourceTree = BUILT_PRODUCTS_DIR;",
     )
+    product_refs = [core_product, product]
+    ui_test_product: str | None = None
+    if ui_test_files:
+        ui_test_product = obj(
+            "product:WhiskersAndWingsUITests",
+            "isa = PBXFileReference; explicitFileType = wrapper.cfbundle; "
+            "includeInIndex = 0; path = WhiskersAndWingsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;",
+        )
+        product_refs.append(ui_test_product)
     products = obj(
         "products",
-        f'isa = PBXGroup; children = {arr([core_product, product])}; name = Products; sourceTree = "<group>";',
+        f'isa = PBXGroup; children = {arr(product_refs)}; name = Products; sourceTree = "<group>";',
     )
     root_group = obj(
         "group",
@@ -279,13 +293,87 @@ def generate_project(
         f'productReference = {product}; productType = "com.apple.product-type.application";',
     )
 
+    targets_list = [core_target, target]
+    target_attributes_entries = ["LastUpgradeCheck = 1600;"]
+    ui_test_target: str | None = None
+    if ui_test_files and ui_test_product is not None:
+        ui_test_sources_phase = obj(
+            "sources:WhiskersAndWingsUITests",
+            f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; "
+            f"files = {arr(ui_test_builds)}; runOnlyForDeploymentPostprocessing = 0;",
+        )
+        ui_test_frameworks_phase = obj(
+            "frameworks:WhiskersAndWingsUITests",
+            "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; "
+            "files = (); runOnlyForDeploymentPostprocessing = 0;",
+        )
+        ui_test_resources_phase = obj(
+            "resources:WhiskersAndWingsUITests",
+            "isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; "
+            "files = (); runOnlyForDeploymentPostprocessing = 0;",
+        )
+        ui_test_configs: list[str] = []
+        for conf in ("Debug", "Release"):
+            ui_settings = {
+                "PRODUCT_NAME": "$(TARGET_NAME)",
+                "PRODUCT_BUNDLE_IDENTIFIER": "$(WHISKERS_APP_BUNDLE_IDENTIFIER).uitests",
+                "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+                "SDKROOT": "iphoneos",
+                "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+                "TARGETED_DEVICE_FAMILY": "1,2",
+                "SWIFT_VERSION": "5.0",
+                "CODE_SIGN_STYLE": "Automatic",
+                "GENERATE_INFOPLIST_FILE": "YES",
+                "TEST_TARGET_NAME": "WhiskersAndWings",
+                "USES_XCTRUNNER": "YES",
+                "SWIFT_OPTIMIZATION_LEVEL": "-O" if conf == "Release" else "-Onone",
+                "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym" if conf == "Release" else "dwarf",
+            }
+            if conf == "Debug":
+                ui_settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "DEBUG"
+            if team_id:
+                ui_settings["DEVELOPMENT_TEAM"] = team_id
+            ui_rendered = " ".join(f"{k} = {q(v)};" for k, v in ui_settings.items())
+            ui_test_configs.append(
+                obj(
+                    "uitest:" + conf,
+                    f"isa = XCBuildConfiguration; buildSettings = {{ {ui_rendered} }}; name = {conf};",
+                )
+            )
+        ui_test_config_list = obj(
+            "uitestconfig",
+            f"isa = XCConfigurationList; buildConfigurations = {arr(ui_test_configs)}; "
+            "defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;",
+        )
+        ui_test_proxy = obj(
+            "proxy:WhiskersAndWingsForUITests",
+            f"isa = PBXContainerItemProxy; containerPortal = {project_id}; proxyType = 1; "
+            f"remoteGlobalIDString = {target}; remoteInfo = WhiskersAndWings;",
+        )
+        ui_test_dependency = obj(
+            "dep:WhiskersAndWingsForUITests",
+            f"isa = PBXTargetDependency; target = {target}; targetProxy = {ui_test_proxy};",
+        )
+        ui_test_target = obj(
+            "target:WhiskersAndWingsUITests",
+            f"isa = PBXNativeTarget; buildConfigurationList = {ui_test_config_list}; "
+            f"buildPhases = {arr([ui_test_sources_phase, ui_test_frameworks_phase, ui_test_resources_phase])}; "
+            f"buildRules = (); dependencies = {arr([ui_test_dependency])}; "
+            f"name = WhiskersAndWingsUITests; productName = WhiskersAndWingsUITests; "
+            f'productReference = {ui_test_product}; productType = "com.apple.product-type.bundle.ui-testing";',
+        )
+        targets_list.append(ui_test_target)
+        target_attributes_entries.append(
+            f"TargetAttributes = {{ {ui_test_target} = {{ TestTargetID = {target}; }}; }};"
+        )
+
     objects[project_id] = (
-        "isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; "
+        f"isa = PBXProject; attributes = {{ {' '.join(target_attributes_entries)} }}; "
         f"buildConfigurationList = {project_config_list}; "
         'compatibilityVersion = "Xcode 14.0"; developmentRegion = en; '
         "hasScannedForEncodings = 0; knownRegions = (en,Base); "
         f'mainGroup = {root_group}; productRefGroup = {products}; '
-        f'projectDirPath = ""; projectRoot = ""; targets = {arr([core_target, target])};'
+        f'projectDirPath = ""; projectRoot = ""; targets = {arr(targets_list)};'
     )
 
     project_dir = root / "WhiskersAndWings.xcodeproj"
@@ -299,6 +387,118 @@ def generate_project(
         f"}}; rootObject = {project_id}; }}\n",
         encoding="utf-8",
     )
+
+    schemes_dir = project_dir / "xcshareddata" / "xcschemes"
+    schemes_dir.mkdir(parents=True, exist_ok=True)
+    ui_test_build_entry = ""
+    ui_test_testable_entry = ""
+    if ui_test_target is not None:
+        ui_test_build_entry = f"""
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{ui_test_target}"
+               BuildableName = "WhiskersAndWingsUITests.xctest"
+               BlueprintName = "WhiskersAndWingsUITests"
+               ReferencedContainer = "container:WhiskersAndWings.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>"""
+        ui_test_testable_entry = f"""
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{ui_test_target}"
+               BuildableName = "WhiskersAndWingsUITests.xctest"
+               BlueprintName = "WhiskersAndWingsUITests"
+               ReferencedContainer = "container:WhiskersAndWings.xcodeproj">
+            </BuildableReference>
+         </TestableReference>"""
+    scheme_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1600"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{target}"
+               BuildableName = "WhiskersAndWings.app"
+               BlueprintName = "WhiskersAndWings"
+               ReferencedContainer = "container:WhiskersAndWings.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>{ui_test_build_entry}
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>{ui_test_testable_entry}
+      </Testables>
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "{target}"
+            BuildableName = "WhiskersAndWings.app"
+            BlueprintName = "WhiskersAndWings"
+            ReferencedContainer = "container:WhiskersAndWings.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      useCustomWorkingDirectory = "NO"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "{target}"
+            BuildableName = "WhiskersAndWings.app"
+            BlueprintName = "WhiskersAndWings"
+            ReferencedContainer = "container:WhiskersAndWings.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Debug">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      revealArchiveInOrganizer = "YES">
+   </ArchiveAction>
+</Scheme>
+"""
+    (schemes_dir / "WhiskersAndWings.xcscheme").write_text(scheme_xml, encoding="utf-8")
     return pbxproj
 
 

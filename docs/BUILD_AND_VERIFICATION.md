@@ -27,7 +27,8 @@ All macOS build products, SwiftPM intermediates, and Clang/SwiftPM caches MUST l
 - `bash test.sh` — Swift core unit tests + Python build-path / signing / project-generator tests
 - `bash build.sh` — external Mac release build + strict signing check
 - `bash run-simulator.sh --build-only` — generated Xcode project iOS Simulator compile check
-- `bash verify-ui.sh` — offscreen macOS UI snapshot + Vision OCR verification (`Tests/ProductUI.swift`)
+- `bash verify-ui.sh` — offscreen macOS UI snapshot + Vision OCR verification + real-click interactive button & 44pt hit-target suite (`Tests/ProductUI.swift`)
+- `bash run-simulator.sh --test-ui [SIMULATOR_UUID]` — headless iOS Simulator `XCUITest` button-tap suite (`Tests/WhiskersUITests/ButtonInteractionUITests.swift`); defaults to an available standard `iPhone` simulator when UUID is omitted
 
 ### Live / physical-device checks (separate evidence; never implied by offline passes)
 - Subjective game feel, aiming precision, frame pacing, haptics, audio auditioning, VoiceOver, and physical iPhone/iPad deployment (`run-device.sh`).

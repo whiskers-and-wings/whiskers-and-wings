@@ -54,6 +54,30 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn('WHISKERS_APP_BUNDLE_IDENTIFIER = "com.example.whiskers"', configured)
             self.assertIn('CURRENT_PROJECT_VERSION = "7"', configured)
 
+    def test_generates_ui_test_target_and_shared_scheme_when_present(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="whiskers-uitestproj-") as tmp:
+            temp_root = Path(tmp)
+            shutil.copytree(ROOT / "Sources", temp_root / "Sources")
+            shutil.copy(ROOT / "PrivacyInfo.xcprivacy", temp_root / "PrivacyInfo.xcprivacy")
+            shutil.copy(ROOT / "iOS-Info.plist", temp_root / "iOS-Info.plist")
+            ui_dir = temp_root / "Tests/WhiskersUITests"
+            ui_dir.mkdir(parents=True)
+            (ui_dir / "SmokeUITests.swift").write_text("import XCTest\nfinal class SmokeUITests: XCTestCase {}\n", encoding="utf-8")
+
+            pbx1 = generate_project.generate_project(temp_root).read_text(encoding="utf-8")
+            scheme1 = (temp_root / "WhiskersAndWings.xcodeproj/xcshareddata/xcschemes/WhiskersAndWings.xcscheme").read_text(encoding="utf-8")
+            pbx2 = generate_project.generate_project(temp_root).read_text(encoding="utf-8")
+            scheme2 = (temp_root / "WhiskersAndWings.xcodeproj/xcshareddata/xcschemes/WhiskersAndWings.xcscheme").read_text(encoding="utf-8")
+
+            self.assertEqual(pbx1, pbx2)
+            self.assertEqual(scheme1, scheme2)
+            self.assertIn("WhiskersAndWingsUITests", pbx1)
+            self.assertIn('productType = "com.apple.product-type.bundle.ui-testing"', pbx1)
+            self.assertIn('USES_XCTRUNNER = "YES"', pbx1)
+            self.assertIn('buildForTesting = "YES"', scheme1)
+            self.assertIn('buildForArchiving = "NO"', scheme1)
+            self.assertIn("WhiskersAndWingsUITests.xctest", scheme1)
+
     def test_ignores_stray_sources_outside_known_modules(self) -> None:
         with tempfile.TemporaryDirectory(prefix="whiskers-stray-") as tmp:
             temp_root = Path(tmp)
