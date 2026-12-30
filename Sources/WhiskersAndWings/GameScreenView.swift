@@ -377,6 +377,7 @@ struct GameScreenView: View {
             }
             .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
             .accessibilityLabel("Home")
+            .accessibilityIdentifier("game.homeButton")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(modeTitle)
@@ -443,6 +444,7 @@ struct GameScreenView: View {
             }
             .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
             .accessibilityLabel(appState.isPaused ? "Resume" : "Pause")
+            .accessibilityIdentifier("game.pauseButton")
         }
         .padding(.horizontal, 6)
     }
@@ -564,6 +566,7 @@ struct GameScreenView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(companion.name) the \(companion.species)")
                     .accessibilityHint("Activate to hear \(companion.name)'s call")
+                    .accessibilityIdentifier("game.leftWingCompanionButton")
 
                 VStack(spacing: 2) {
                     Text(companion.name)
@@ -715,6 +718,7 @@ struct GameScreenView: View {
                     .foregroundStyle(textAccent)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("game.tipDismissButton")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -770,12 +774,12 @@ struct GameScreenView: View {
                 }
 
                 VStack(spacing: 10) {
-                    actionButton("Resume", prominent: true) { appState.isPaused = false }
-                    actionButton("Restart", prominent: false) { requestRestart() }
+                    actionButton("Resume", prominent: true, identifier: "game.pause.resumeButton") { appState.isPaused = false }
+                    actionButton("Restart", prominent: false, identifier: "game.pause.restartButton") { requestRestart() }
                     if case .endless = appState.engine.mode {
-                        actionButton("New Seed", prominent: false) { requestNewEndlessSeed() }
+                        actionButton("New Seed", prominent: false, identifier: "game.pause.newSeedButton") { requestNewEndlessSeed() }
                     }
-                    actionButton("Home", prominent: false) { requestLeaveHome() }
+                    actionButton("Home", prominent: false, identifier: "game.pause.homeButton") { requestLeaveHome() }
                 }
             }
         }
@@ -872,7 +876,7 @@ struct GameScreenView: View {
                 if appState.preferences.packMilestoneChoice == .unasked {
                     packMilestonePromptCard
                 } else if appState.preferences.packMilestoneChoice == .alwaysAskOnPackEnd {
-                    actionButton("Notify Pack Complete", prominent: false) {
+                    actionButton("Notify Pack Complete", prominent: false, identifier: "game.win.notifyPackCompleteButton") {
                         openURL(AppState.packMilestoneMailtoURL)
                     }
                 }
@@ -901,30 +905,30 @@ struct GameScreenView: View {
                 // Action buttons stay pinned below the scroll region so the primary CTA is always reachable
                 VStack(spacing: 10) {
                     if let arrivingWorld = nextSanctuaryWorld {
-                        actionButton("Enter \(arrivingWorld.title)", prominent: true) {
+                        actionButton("Enter \(arrivingWorld.title)", prominent: true, identifier: "game.win.primaryButton") {
                             appState.advanceToNextStage()
                         }
                     } else if isGrandFinale {
-                        actionButton("Continue to Stage 31", prominent: true) {
+                        actionButton("Continue to Stage 31", prominent: true, identifier: "game.win.primaryButton") {
                             appState.advanceToNextStage()
                         }
-                        actionButton("Visit My Sanctuary", prominent: false) {
+                        actionButton("Visit My Sanctuary", prominent: false, identifier: "game.win.sanctuaryButton") {
                             appState.screen = .sanctuary
                         }
                     } else if hasNextStage {
-                        actionButton("Next Stage", prominent: true) { appState.advanceToNextStage() }
+                        actionButton("Next Stage", prominent: true, identifier: "game.win.primaryButton") { appState.advanceToNextStage() }
                     }
 
-                    actionButton(isDaily ? "Replay Daily" : "Replay Stage", prominent: !hasNextStage && !isGrandFinale) {
+                    actionButton(isDaily ? "Replay Daily" : "Replay Stage", prominent: !hasNextStage && !isGrandFinale, identifier: "game.win.replayButton") {
                         appState.restartCurrentGame()
                     }
 
                     HStack(spacing: 10) {
-                        actionButton("Field Guide", prominent: false) {
+                        actionButton("Field Guide", prominent: false, identifier: "game.win.fieldGuideButton") {
                             appState.selectedWorld = unlockedFact?.world ?? appState.engine.worldTheme
                             appState.screen = .fieldGuide
                         }
-                        actionButton(isDaily ? "Home" : "Worlds", prominent: false) {
+                        actionButton(isDaily ? "Home" : "Worlds", prominent: false, identifier: "game.win.secondaryNavButton") {
                             appState.screen = isDaily ? .home : .worldSelect
                         }
                     }
@@ -996,34 +1000,46 @@ struct GameScreenView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button("Notify Once") {
+                Button {
                     openURL(AppState.packMilestoneMailtoURL)
                     appState.setPackMilestoneChoice(.neverAsk)
+                } label: {
+                    Text("Notify Once")
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(BubblePalette.worldButtonFill(for: appState.engine.worldTheme, increaseContrast: increaseContrast), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(Color.white)
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .font(.caption.weight(.bold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(BubblePalette.worldButtonFill(for: appState.engine.worldTheme, increaseContrast: increaseContrast), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .foregroundStyle(Color.white)
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .accessibilityIdentifier("game.milestoneNotifyOnceButton")
 
-                Button("Always") {
+                Button {
                     openURL(AppState.packMilestoneMailtoURL)
                     appState.setPackMilestoneChoice(.alwaysAskOnPackEnd)
+                } label: {
+                    Text("Always")
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(Color.primary)
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .font(.caption.weight(.bold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .foregroundStyle(Color.primary)
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .accessibilityIdentifier("game.milestoneAlwaysButton")
 
-                Button("No Thanks") {
+                Button {
                     appState.setPackMilestoneChoice(.neverAsk)
+                } label: {
+                    Text("No Thanks")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.secondary)
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .foregroundStyle(.secondary)
-                .buttonStyle(.plain)
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .accessibilityIdentifier("game.milestoneNoThanksButton")
             }
         }
         .padding(12)
@@ -1164,19 +1180,19 @@ struct GameScreenView: View {
             VStack(spacing: 10) {
                 if let offer = assistOffer {
                     let bonusText = offer.freeBooster.map { " +\($0.displayName)" } ?? ""
-                    actionButton("Care Package (+\(offer.bonusShots) Shots\(bonusText))", prominent: true) {
+                    actionButton("Care Package (+\(offer.bonusShots) Shots\(bonusText))", prominent: true, identifier: "game.loss.carePackageButton") {
                         appState.applyRetryAssistAndRestart(offer)
                     }
-                    actionButton("Try Again", prominent: false) { appState.restartCurrentGame() }
+                    actionButton("Try Again", prominent: false, identifier: "game.loss.tryAgainButton") { appState.restartCurrentGame() }
                 } else {
-                    actionButton("Try Again", prominent: true) { appState.restartCurrentGame() }
+                    actionButton("Try Again", prominent: true, identifier: "game.loss.tryAgainButton") { appState.restartCurrentGame() }
                 }
                 if case .endless = appState.engine.mode {
-                    actionButton("New Endless Seed", prominent: false) { appState.rollNewEndlessSeed() }
+                    actionButton("New Endless Seed", prominent: false, identifier: "game.loss.newSeedButton") { appState.rollNewEndlessSeed() }
                 } else if case .puzzle = appState.engine.mode {
-                    actionButton("Worlds & Stages", prominent: false) { appState.screen = .worldSelect }
+                    actionButton("Worlds & Stages", prominent: false, identifier: "game.loss.worldsButton") { appState.screen = .worldSelect }
                 }
-                actionButton("Home", prominent: false) { appState.screen = .home }
+                actionButton("Home", prominent: false, identifier: "game.loss.homeButton") { appState.screen = .home }
             }
         }
 
@@ -1209,15 +1225,14 @@ struct GameScreenView: View {
         }
     }
 
-    private func actionButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+    private func actionButton(_ title: String, prominent: Bool, identifier: String, action: @escaping () -> Void) -> some View {
         let buttonFill = BubblePalette.worldButtonFill(for: appState.engine.worldTheme, increaseContrast: increaseContrast)
         return Button(action: action) {
             Text(title)
                 .font(.headline)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 12)
                 .background(
                     prominent
                         ? buttonFill
@@ -1225,8 +1240,10 @@ struct GameScreenView: View {
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .foregroundStyle(prominent ? Color.white : Color.primary)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .accessibilityIdentifier(identifier)
         .onKeyPress(.return) {
             action()
             return .handled

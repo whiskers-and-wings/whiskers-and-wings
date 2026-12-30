@@ -13,13 +13,17 @@ struct WhiskersAndWingsApp: App {
     @Environment(\.scenePhase) private var scenePhase
     private let soundEngine = SoundEffectsEngine()
     private let haptics = HapticsController()
+    #if DEBUG && !os(macOS)
+    private let isUITestSession: Bool
+    #endif
 
     init() {
         #if os(macOS)
         Self.handleScreenshotIfRequested()
         #endif
         #if DEBUG && !os(macOS)
-        if let state = Self.makeDebugScreenshotStateIfRequested() {
+        self.isUITestSession = CommandLine.arguments.contains("-uitest-preset")
+        if let state = Self.makeDebugUITestStateIfRequested() ?? Self.makeDebugScreenshotStateIfRequested() {
             _appState = StateObject(wrappedValue: state)
         }
         #endif
@@ -42,6 +46,9 @@ struct WhiskersAndWingsApp: App {
         ContentView(appState: appState)
             .onAppear {
                 appState.refreshTodayKey()
+                #if DEBUG && !os(macOS)
+                if isUITestSession { return }
+                #endif
                 appState.onSoundEvent = { [soundEngine] event in
                     soundEngine.play(event)
                 }
@@ -60,9 +67,22 @@ struct WhiskersAndWingsApp: App {
             }
             .onDisappear {
                 appState.saveActiveRunSnapshot()
+                #if DEBUG && !os(macOS)
+                if isUITestSession { return }
+                #endif
                 soundEngine.pauseForBackground()
             }
             .onChange(of: scenePhase) { _, phase in
+                #if DEBUG && !os(macOS)
+                if isUITestSession {
+                    if phase == .active {
+                        appState.refreshTodayKey()
+                    } else {
+                        appState.saveActiveRunSnapshot()
+                    }
+                    return
+                }
+                #endif
                 switch phase {
                 case .active:
                     appState.refreshTodayKey()
@@ -88,6 +108,248 @@ struct WhiskersAndWingsApp: App {
     }
 
     #if DEBUG && !os(macOS)
+    @MainActor
+    private static func makeDebugUITestStateIfRequested() -> AppState? {
+        let args = CommandLine.arguments
+        guard let idx = args.firstIndex(of: "-uitest-preset") else {
+            return nil
+        }
+        guard idx + 1 < args.count, !args[idx + 1].isEmpty, !args[idx + 1].hasPrefix("-") else {
+            preconditionFailure("Invalid or missing -uitest-preset value")
+        }
+        let preset = args[idx + 1]
+        let suiteName = "local.whiskersandwings.uitest"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let state = AppState(userDefaults: defaults, initialScreen: .home)
+        state.enableVoiceOverAnnouncements = false
+        state.preferences.soundEnabled = false
+        state.preferences.ambientEnabled = false
+        state.preferences.hapticsEnabled = false
+        state.reduceMotionEnabled = true
+        state.savePreferences()
+
+        func makeStage30Win(milestoneChoice: PackMilestoneChoice) {
+            state.preferences.unlockAllStages = true
+            state.preferences.packMilestoneChoice = milestoneChoice
+            state.savePreferences()
+            state.startPuzzle(stageId: 30)
+            state.skipOpeningPan()
+            state.activeMechanicTip = nil
+            let winGrid = HexGrid(
+                parityOffset: 0,
+                ceilingDropOffset: 0,
+                cells: [
+                    HexCoord(row: 0, col: 4): .color(.red),
+                    HexCoord(row: 0, col: 5): .color(.red),
+                ]
+            )
+            let winSnap = SavedRunSnapshot(
+                mode: .puzzle(stageId: 30),
+                endlessWorld: .songbirdCanopy,
+                companionTrait: nil,
+                grid: winGrid,
+                rng: DeterministicRNG(seed: 1),
+                currentBubble: .color(.red),
+                nextBubble: .color(.red),
+                upcomingBubble: .color(.red),
+                aimAngleRadians: .pi * 0.5,
+                score: 0,
+                comboCount: 0,
+                comboCharge: 0,
+                shotsFired: 0,
+                shotsUntilCeilingDrop: 12,
+                missesUntilRowPush: 0,
+                poppedCount: 0,
+                droppedCount: 0,
+                bankShotCount: 0,
+                endlessRowsPushed: 0,
+                remainingLanternCoords: [],
+                cameraTopRow: 0.0,
+                shotsRemaining: 10
+            )
+            state.engine = GameEngine(snapshot: winSnap)
+            state.displayCameraTopRow = state.engine.cameraTopRow
+            if let targetAngle = Ballistics.aimAngle(from: state.engine.worldLauncherOrigin, toward: state.engine.grid.center(for: HexCoord(row: 0, col: 4))) {
+                state.engine.setAimAngle(targetAngle)
+            }
+            state.fireCurrentBubble()
+            for _ in 0..<120 {
+                state.stepSimulation(dt: 1.0 / 60.0)
+                if state.engine.status == .won { break }
+            }
+            state.skipWinFinale()
+        }
+
+        switch preset {
+        case "home-clean":
+            state.screen = .home
+        case "home-with-resume":
+            state.startPuzzle(stageId: 1)
+            state.skipOpeningPan()
+            state.activeMechanicTip = nil
+            state.fireCurrentBubble()
+            for _ in 0..<120 {
+                state.stepSimulation(dt: 1.0 / 60.0)
+                if state.engine.status == .ready { break }
+            }
+            state.saveActiveRunSnapshot()
+            state.screen = .home
+        case "sanctuary-unlocked":
+            state.preferences.unlockAllStages = true
+            state.savePreferences()
+            if let domino = SanctuaryCatalog.animal(id: "domino") {
+                state.selectCompanion(domino)
+            }
+            state.selectedWorld = .sunlitCatLoft
+            state.screen = .sanctuary
+        case "sanctuary-mixed":
+            state.selectedWorld = .redPandaGrove
+            state.screen = .sanctuary
+        case "worlds-infinite":
+            state.preferences.unlockAllStages = true
+            state.savePreferences()
+            state.selectedWorld = .redPandaGrove
+            state.screen = .worldSelect
+        case "play-stage1-boosters":
+            state.startPuzzle(stageId: 1)
+            state.skipOpeningPan()
+            state.activeMechanicTip = nil
+            let snap = SavedRunSnapshot(
+                mode: state.engine.mode,
+                endlessWorld: state.engine.worldTheme,
+                companionTrait: state.engine.companionTrait,
+                grid: state.engine.grid,
+                rng: state.engine.rng,
+                currentBubble: state.engine.currentBubble,
+                nextBubble: state.engine.nextBubble,
+                upcomingBubble: state.engine.upcomingBubble,
+                aimAngleRadians: state.engine.aimAngleRadians,
+                score: state.engine.score,
+                comboCount: state.engine.comboCount,
+                comboCharge: GameEngine.beamChargeThreshold,
+                shotsFired: state.engine.shotsFired,
+                shotsUntilCeilingDrop: state.engine.shotsUntilCeilingDrop,
+                missesUntilRowPush: state.engine.missesUntilRowPush,
+                poppedCount: state.engine.poppedCount,
+                droppedCount: state.engine.droppedCount,
+                bankShotCount: state.engine.bankShotCount,
+                endlessRowsPushed: state.engine.endlessRowsPushed,
+                remainingLanternCoords: Array(state.engine.remainingLanternCoords),
+                cameraTopRow: state.engine.cameraTopRow,
+                shotsRemaining: state.engine.remainingShotBudget,
+                popStreakCharge: GameEngine.beamChargeThreshold,
+                freeBeamReady: true
+            )
+            state.engine = GameEngine(snapshot: snap)
+            state.displayCameraTopRow = state.engine.cameraTopRow
+        case "play-in-progress-endless":
+            state.startEndless(seed: 42)
+            state.activeMechanicTip = nil
+            state.engine.setAimAngle(90.0 * .pi / 180.0)
+            state.fireCurrentBubble()
+            for _ in 0..<120 {
+                state.stepSimulation(dt: 1.0 / 60.0)
+                if state.engine.status == .ready { break }
+            }
+        case "win-stage30":
+            makeStage30Win(milestoneChoice: .unasked)
+        case "win-stage30-always":
+            makeStage30Win(milestoneChoice: .alwaysAskOnPackEnd)
+        case "loss-care-package":
+            state.preferences.adaptiveAssistsEnabled = true
+            state.savePreferences()
+            state.progress.recordStageLoss(stageId: 1)
+            state.progress.recordStageLoss(stageId: 1)
+            state.saveProgress()
+            state.startPuzzle(stageId: 1)
+            state.skipOpeningPan()
+            state.activeMechanicTip = nil
+            let lossGrid = HexGrid(
+                parityOffset: 0,
+                ceilingDropOffset: 0,
+                cells: [
+                    HexCoord(row: 0, col: 0): .color(.blue),
+                    HexCoord(row: 0, col: 1): .color(.green),
+                ]
+            )
+            let lossSnap = SavedRunSnapshot(
+                mode: .puzzle(stageId: 1),
+                endlessWorld: .redPandaGrove,
+                companionTrait: nil,
+                grid: lossGrid,
+                rng: DeterministicRNG(seed: 1),
+                currentBubble: .color(.red),
+                nextBubble: .color(.blue),
+                upcomingBubble: .color(.green),
+                aimAngleRadians: .pi * 0.5,
+                score: 0,
+                comboCount: 0,
+                comboCharge: 0,
+                shotsFired: 0,
+                shotsUntilCeilingDrop: 12,
+                missesUntilRowPush: 0,
+                poppedCount: 0,
+                droppedCount: 0,
+                bankShotCount: 0,
+                endlessRowsPushed: 0,
+                remainingLanternCoords: [],
+                cameraTopRow: 0.0,
+                shotsRemaining: 1
+            )
+            state.engine = GameEngine(snapshot: lossSnap)
+            state.displayCameraTopRow = state.engine.cameraTopRow
+            state.engine.setAimAngle(90.0 * .pi / 180.0)
+            state.fireCurrentBubble()
+            for _ in 0..<120 {
+                state.stepSimulation(dt: 1.0 / 60.0)
+                if state.engine.status == .lost { break }
+            }
+        case "loss-endless":
+            state.startEndless(seed: 42)
+            state.activeMechanicTip = nil
+            var cells: [HexCoord: BubbleKind] = [HexCoord(row: 0, col: 0): .color(.blue)]
+            for r in 0..<HexGrid.dangerRow {
+                cells[HexCoord(row: r, col: 5)] = .stone
+            }
+            let lossGrid = HexGrid(parityOffset: 0, ceilingDropOffset: 0, cells: cells)
+            let lossSnap = SavedRunSnapshot(
+                mode: .endless(seed: 42),
+                endlessWorld: .redPandaGrove,
+                companionTrait: nil,
+                grid: lossGrid,
+                rng: DeterministicRNG(seed: 42),
+                currentBubble: .color(.red),
+                nextBubble: .color(.blue),
+                upcomingBubble: .color(.green),
+                aimAngleRadians: .pi * 0.5,
+                score: 120,
+                comboCount: 0,
+                comboCharge: 0,
+                shotsFired: 1,
+                shotsUntilCeilingDrop: 12,
+                missesUntilRowPush: 1,
+                poppedCount: 0,
+                droppedCount: 0,
+                bankShotCount: 0,
+                endlessRowsPushed: 0,
+                remainingLanternCoords: [],
+                cameraTopRow: 0.0
+            )
+            state.engine = GameEngine(snapshot: lossSnap)
+            state.displayCameraTopRow = state.engine.cameraTopRow
+            state.engine.setAimAngle(90.0 * .pi / 180.0)
+            state.fireCurrentBubble()
+            for _ in 0..<120 {
+                state.stepSimulation(dt: 1.0 / 60.0)
+                if state.engine.status == .lost { break }
+            }
+        default:
+            preconditionFailure("Unknown -uitest-preset value: \(preset)")
+        }
+        return state
+    }
+
     @MainActor
     private static func makeDebugScreenshotStateIfRequested() -> AppState? {
         let args = CommandLine.arguments

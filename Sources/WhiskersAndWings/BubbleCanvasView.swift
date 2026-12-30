@@ -340,6 +340,7 @@ struct BubbleCanvasView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel \(equipped.displayName)")
                 .accessibilityHint("Unequips booster without spending inventory or charge")
+                .accessibilityIdentifier("game.cancelBoosterButton")
                 .transition(.scale(scale: 0.88).combined(with: .opacity))
             } else {
                 HStack(spacing: 8) {
@@ -493,6 +494,7 @@ struct BubbleCanvasView: View {
         .buttonStyle(.plain)
         .disabled(!available || appState.engine.status != .ready)
         .accessibilityLabel("\(isSuper ? "Super Beam" : kind.displayName) booster, \(freeReady ? "free charge ready" : "\(count) remaining")")
+        .accessibilityIdentifier("game.booster.\(kind.rawValue)")
     }
 
     private func swapScreenPos(layout: BoardLayout) -> CGPoint {
@@ -572,11 +574,13 @@ struct BubbleCanvasView: View {
                 }
             }
             .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .position(pos)
         .accessibilityLabel("\(companion.name) the \(companion.species)")
         .accessibilityHint("Tap to hear \(companion.name)'s call")
+        .accessibilityIdentifier("game.companionButton")
     }
 
     private func swapOverlay(layout: BoardLayout) -> some View {
@@ -606,12 +610,14 @@ struct BubbleCanvasView: View {
                         .lineLimit(1)
                 }
                 .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
                 .opacity(canSwap ? 1.0 : 0.42)
             }
             .buttonStyle(.plain)
             .disabled(!canSwap)
             .accessibilityLabel("Swap bubble, next is \(appState.engine.nextBubble.accessibilityName)")
             .accessibilityHint(canSwap ? "Swaps current and next bubble" : "Unavailable while firing or while a Beam is equipped")
+            .accessibilityIdentifier("game.swapButton")
 
             if showDoublePeek, let upcoming = appState.engine.upcomingBubble {
                 VStack(spacing: 1) {

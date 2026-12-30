@@ -34,9 +34,11 @@ struct FieldGuideView: View {
                     Label("Home", systemImage: "chevron.left")
                         .font(.headline)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("guide.homeButton")
                 Spacer()
                 Text("Field Guide")
                     .font(.headline)
@@ -57,6 +59,7 @@ struct FieldGuideView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("guide.worldPicker")
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
 
@@ -72,14 +75,16 @@ struct FieldGuideView: View {
                         filterChip(
                             title: "Stage Notes (\(worldDiscoveredNotes)/\(worldFacts.count))",
                             selected: filter == .stageNotes,
-                            world: appState.selectedWorld
+                            world: appState.selectedWorld,
+                            identifier: "guide.stageNotesChip"
                         ) {
                             filter = .stageNotes
                         }
                         filterChip(
                             title: "Species Lore (\(worldSpeciesUnlocked)/\(worldAnimals.count))",
                             selected: filter == .speciesLore,
-                            world: appState.selectedWorld
+                            world: appState.selectedWorld,
+                            identifier: "guide.speciesLoreChip"
                         ) {
                             filter = .speciesLore
                         }
@@ -103,7 +108,7 @@ struct FieldGuideView: View {
         }
     }
 
-    private func filterChip(title: String, selected: Bool, world: WorldTheme, action: @escaping () -> Void) -> some View {
+    private func filterChip(title: String, selected: Bool, world: WorldTheme, identifier: String, action: @escaping () -> Void) -> some View {
         let fill = BubblePalette.worldButtonFill(for: world, increaseContrast: increaseContrast)
         let textAccent = BubblePalette.worldTextAccent(for: world, dark: colorScheme == .dark, increaseContrast: increaseContrast)
         return Button(action: action) {
@@ -125,6 +130,7 @@ struct FieldGuideView: View {
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 
     private func isFactVisible(_ fact: AnimalFact) -> Bool {
@@ -233,6 +239,7 @@ struct FieldGuideView: View {
                             .background(accent.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(SanctuaryInteractiveButtonStyle())
+                    .accessibilityIdentifier("guide.visitSanctuary.\(animal.id)")
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {

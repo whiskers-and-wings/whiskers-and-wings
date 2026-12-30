@@ -45,9 +45,11 @@ struct WorldSelectView: View {
                     Label("Home", systemImage: "chevron.left")
                         .font(.headline)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("worlds.homeButton")
                 Spacer()
                 Text("Worlds & Stages")
                     .font(.headline)
@@ -69,6 +71,7 @@ struct WorldSelectView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("worlds.worldPicker")
                 .padding(.horizontal, 20)
                 .padding(.bottom, 10)
                 .onChange(of: appState.selectedWorld) { _, world in
@@ -104,6 +107,7 @@ struct WorldSelectView: View {
                                     )
                             }
                             .buttonStyle(SanctuaryInteractiveButtonStyle())
+                            .accessibilityIdentifier("worlds.chapter.\(ch)")
                         }
                         if appState.preferences.unlockAllStages && maxChapter < SaveBounds.maxStageId / 10 {
                             Button {
@@ -117,11 +121,13 @@ struct WorldSelectView: View {
                             }
                             .buttonStyle(SanctuaryInteractiveButtonStyle())
                             .accessibilityLabel("Show 10 more infinite chapters")
+                            .accessibilityIdentifier("worlds.moreChaptersButton")
                         }
                     }
                     .padding(.horizontal, 20)
                 }
                 .padding(.bottom, 10)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             ScrollView {
@@ -285,6 +291,7 @@ struct WorldSelectView: View {
         .buttonStyle(SanctuaryInteractiveButtonStyle())
         .disabled(!unlocked)
         .accessibilityLabel(stageAccessibilityLabel(stage: stage, unlocked: unlocked, record: record, factDiscovered: factDiscovered))
+        .accessibilityIdentifier("worlds.stage.\(stage.id)")
     }
 
     private func stageMechanics(for stage: StageDefinition) -> [(icon: String, name: String)] {

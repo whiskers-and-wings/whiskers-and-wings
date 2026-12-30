@@ -20,9 +20,11 @@ struct SettingsView: View {
                     Label("Home", systemImage: "chevron.left")
                         .font(.headline)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle())
                 .keyboardShortcut(showResetAlert ? nil : .cancelAction)
+                .accessibilityIdentifier("settings.homeButton")
                 Spacer()
                 Text("Settings & Accessibility")
                     .font(.headline)
@@ -41,6 +43,7 @@ struct SettingsView: View {
                         Toggle("Sound Effects", isOn: $appState.preferences.soundEnabled)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.soundToggle")
                             .onChange(of: appState.preferences.soundEnabled) { _, _ in
                                 appState.savePreferences()
                             }
@@ -48,6 +51,7 @@ struct SettingsView: View {
                         Toggle("Ambient Sanctuary Pad", isOn: $appState.preferences.ambientEnabled)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.ambientToggle")
                             .onChange(of: appState.preferences.ambientEnabled) { _, _ in
                                 appState.savePreferences()
                             }
@@ -56,6 +60,7 @@ struct SettingsView: View {
                         Toggle("Haptics", isOn: $appState.preferences.hapticsEnabled)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.hapticsToggle")
                             .onChange(of: appState.preferences.hapticsEnabled) { _, _ in
                                 appState.savePreferences()
                             }
@@ -71,6 +76,7 @@ struct SettingsView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.segmented)
+                            .accessibilityIdentifier("settings.colorblindPicker")
                             .onChange(of: appState.preferences.colorblindMode) { _, _ in
                                 appState.savePreferences()
                             }
@@ -115,6 +121,7 @@ struct SettingsView: View {
                         Toggle("Companion Traits", isOn: $appState.preferences.companionPerksEnabled)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.traitsToggle")
                             .onChange(of: appState.preferences.companionPerksEnabled) { _, _ in
                                 appState.savePreferences()
                             }
@@ -126,6 +133,7 @@ struct SettingsView: View {
                         Toggle("Adaptive Assists", isOn: $appState.preferences.adaptiveAssistsEnabled)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.assistsToggle")
                             .onChange(of: appState.preferences.adaptiveAssistsEnabled) { _, _ in
                                 appState.savePreferences()
                             }
@@ -137,6 +145,7 @@ struct SettingsView: View {
                         Toggle("Unlock All Stages", isOn: $appState.preferences.unlockAllStages)
                             .toggleStyle(.switch)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("settings.unlockAllToggle")
                             .onChange(of: appState.preferences.unlockAllStages) { _, _ in
                                 appState.savePreferences()
                             }
@@ -155,6 +164,7 @@ struct SettingsView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.segmented)
+                            .accessibilityIdentifier("settings.milestonePicker")
                             .onChange(of: appState.preferences.packMilestoneChoice) { _, _ in
                                 appState.savePreferences()
                             }
@@ -197,6 +207,7 @@ struct SettingsView: View {
                                 .foregroundStyle(Color.red)
                         }
                         .buttonStyle(SanctuaryInteractiveButtonStyle())
+                        .accessibilityIdentifier("settings.resetButton")
                         Text("Clears stage stars, visitor unlocks, streaks, and saved runs while keeping your audio and accessibility settings.")
                             .font(.caption)
                             .foregroundStyle(.secondary)

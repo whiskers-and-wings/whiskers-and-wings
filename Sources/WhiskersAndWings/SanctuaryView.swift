@@ -38,9 +38,11 @@ struct SanctuaryView: View {
                     Label("Home", systemImage: "chevron.left")
                         .font(.headline)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle())
                 .keyboardShortcut(inspectedAnimal == nil ? .cancelAction : nil)
+                .accessibilityIdentifier("sanctuary.homeButton")
                 Spacer()
                 Text("My Sanctuary")
                     .font(.headline)
@@ -61,6 +63,7 @@ struct SanctuaryView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("sanctuary.habitatPicker")
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
 
@@ -157,6 +160,7 @@ struct SanctuaryView: View {
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
                 .accessibilityLabel("Hear \(companion.name)'s call")
+                .accessibilityIdentifier("sanctuary.hearCallButton")
             }
 
             if appState.isCompanionPinned {
@@ -177,6 +181,7 @@ struct SanctuaryView: View {
                     }
                     .buttonStyle(SanctuaryInteractiveButtonStyle())
                     .accessibilityHint("Unpins \(companion.name) so Rusty, Mochi, and Pip accompany their home sanctuaries")
+                    .accessibilityIdentifier("sanctuary.followWorldAutoButton")
                 }
             }
         }
@@ -197,15 +202,18 @@ struct SanctuaryView: View {
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-
-                if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
-                    backdrop
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        .opacity(colorScheme == .dark ? 0.36 : 0.72)
-                        .clipped()
+                .overlay(alignment: .top) {
+                    if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
+                        backdrop
+                            .resizable()
+                            .scaledToFill()
+                            .opacity(colorScheme == .dark ? 0.36 : 0.72)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
                 // Wide-friendly botanical edge framing so landscape iPad/Mac panoramas stay lush
                 Canvas { context, size in
@@ -230,6 +238,8 @@ struct SanctuaryView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
                 ForEach(Array(animals.enumerated()), id: \.element.id) { index, animal in
                     let coord = perchCoords[index % perchCoords.count]
@@ -266,6 +276,7 @@ struct SanctuaryView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                         }
                         .frame(minWidth: 48, minHeight: 48)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
                     .position(x: geo.size.width * coord.x, y: geo.size.height * coord.y)
@@ -274,6 +285,7 @@ struct SanctuaryView: View {
                             ? "\(animal.name) the \(animal.species)\(isActive ? ", active companion" : "")"
                             : "Locked visitor, \(animal.unlockGoal.description), progress \(prog.current) of \(prog.target)"
                     )
+                    .accessibilityIdentifier("sanctuary.perch.\(animal.id)")
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -354,6 +366,7 @@ struct SanctuaryView: View {
                         lineWidth: isActive ? 1.8 : 1.0
                     )
             )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
         .accessibilityLabel(
@@ -361,6 +374,7 @@ struct SanctuaryView: View {
                 ? "\(animal.name) the \(animal.species), \(isActive ? "active companion" : animal.trait.shortBadge)"
                 : "Locked visitor in \(animal.habitatTag), \(animal.unlockGoal.description), progress \(prog.current) of \(prog.target)"
         )
+        .accessibilityIdentifier("sanctuary.card.\(animal.id)")
     }
 
     private func cardSurface(unlocked: Bool) -> Color {
@@ -408,10 +422,17 @@ struct SpecimenDetailSheet: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(textAccent)
                 Spacer()
-                Button("Done") { dismiss() }
-                    .font(.headline)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .keyboardShortcut(.cancelAction)
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .font(.headline)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SanctuaryInteractiveButtonStyle())
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("specimen.doneButton")
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -472,6 +493,7 @@ struct SpecimenDetailSheet: View {
                                         .foregroundStyle(textAccent)
                                 }
                                 .buttonStyle(SanctuaryInteractiveButtonStyle())
+                                .accessibilityIdentifier("specimen.hearCallButton")
 
                                 let alreadyPinnedHere = isActive && isPinned
                                 Button(action: onSelectCompanion) {
@@ -486,6 +508,7 @@ struct SpecimenDetailSheet: View {
                                 }
                                 .buttonStyle(SanctuaryInteractiveButtonStyle())
                                 .disabled(alreadyPinnedHere)
+                                .accessibilityIdentifier("specimen.selectCompanionButton")
                             }
 
                             if isActive && isPinned {
@@ -497,6 +520,7 @@ struct SpecimenDetailSheet: View {
                                         .foregroundStyle(textAccent)
                                 }
                                 .buttonStyle(SanctuaryInteractiveButtonStyle())
+                                .accessibilityIdentifier("specimen.followWorldAutoButton")
                             }
                         }
                         .padding(14)
@@ -552,6 +576,7 @@ struct SpecimenDetailSheet: View {
                             }
                             .buttonStyle(SanctuaryInteractiveButtonStyle())
                             .padding(.top, 4)
+                            .accessibilityIdentifier("specimen.goPlayButton")
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)

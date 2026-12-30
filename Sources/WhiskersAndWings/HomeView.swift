@@ -66,6 +66,7 @@ struct HomeView: View {
                     }
                     .buttonStyle(SanctuaryInteractiveButtonStyle())
                     .accessibilityLabel("Settings and Accessibility")
+                    .accessibilityIdentifier("home.settingsButton")
                 }
 
                 // 1. Living Sanctuary Hero Panorama
@@ -109,7 +110,8 @@ struct HomeView: View {
                         icon: "pawprint.fill",
                         tint: Color(red: 0.78, green: 0.34, blue: 0.16),
                         title: "My Sanctuary",
-                        subtitle: "\(visitorsCount)/\(SanctuaryCatalog.animals.count) Visitors · Companion: \(companion.name)"
+                        subtitle: "\(visitorsCount)/\(SanctuaryCatalog.animals.count) Visitors · Companion: \(companion.name)",
+                        identifier: "home.sanctuaryButton"
                     ) {
                         appState.screen = .sanctuary
                     }
@@ -120,7 +122,8 @@ struct HomeView: View {
                         title: "Worlds & Stages",
                         subtitle: appState.progress.highestUnlockedStage <= StageCatalog.curatedStageCount
                             ? "3 Sanctuaries · \(appState.progress.totalStars)/90 Stars"
-                            : "\(maxChapter) Chapters · \(appState.progress.totalStars) ★"
+                            : "\(maxChapter) Chapters · \(appState.progress.totalStars) ★",
+                        identifier: "home.worldsButton"
                     ) {
                         appState.screen = .worldSelect
                     }
@@ -129,7 +132,8 @@ struct HomeView: View {
                         icon: "book.closed.fill",
                         tint: Color(red: 0.22, green: 0.54, blue: 0.36),
                         title: "Field Guide",
-                        subtitle: "\(factsCount + visitorsCount * 3)/\(AnimalFactCatalog.facts.count + SanctuaryCatalog.animals.count * 3) Naturalist Notes Discovered"
+                        subtitle: "\(factsCount + visitorsCount * 3)/\(AnimalFactCatalog.facts.count + SanctuaryCatalog.animals.count * 3) Naturalist Notes Discovered",
+                        identifier: "home.fieldGuideButton"
                     ) {
                         appState.screen = .fieldGuide
                     }
@@ -178,6 +182,7 @@ struct HomeView: View {
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.resumeButton")
     }
 
     private func primaryPuzzleCTA(
@@ -260,6 +265,7 @@ struct HomeView: View {
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.playStageButton")
     }
 
     private func sanctuaryHeroCard(
@@ -281,6 +287,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(SanctuaryInteractiveButtonStyle(pressedScale: 0.94))
                 .accessibilityLabel("\(companion.name) the \(companion.species), tap to hear call")
+                .accessibilityIdentifier("home.companionButton")
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Whiskers & Wings")
@@ -316,16 +323,19 @@ struct HomeView: View {
         }
         .padding(16)
         .background {
-            ZStack {
-                cardSurface
-                if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
-                    backdrop
-                        .resizable()
-                        .scaledToFill()
-                        .opacity(colorScheme == .dark ? 0.28 : 0.44)
-                        .allowsHitTesting(false)
+            cardSurface
+                .overlay {
+                    if let backdrop = ArtAssets.image(named: world.backdropAssetName) {
+                        backdrop
+                            .resizable()
+                            .scaledToFill()
+                            .opacity(colorScheme == .dark ? 0.28 : 0.44)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
@@ -368,6 +378,7 @@ struct HomeView: View {
             .overlay(cardBorder)
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .accessibilityIdentifier("home.dailyButton")
     }
 
     private var endlessCard: some View {
@@ -399,6 +410,7 @@ struct HomeView: View {
             .overlay(cardBorder)
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .accessibilityIdentifier("home.endlessButton")
     }
 
     private func spokeRowButton(
@@ -406,6 +418,7 @@ struct HomeView: View {
         tint: Color,
         title: String,
         subtitle: String,
+        identifier: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -435,6 +448,7 @@ struct HomeView: View {
             .overlay(cardBorder)
         }
         .buttonStyle(SanctuaryInteractiveButtonStyle())
+        .accessibilityIdentifier(identifier)
     }
 
     private var cardSurface: Color {
