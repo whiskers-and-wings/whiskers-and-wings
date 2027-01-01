@@ -1,6 +1,6 @@
 # Whiskers & Wings — App Store Connect & TestFlight Submission Kit
 
-Everything needed to fill out **App Store Connect**, **TestFlight**, **App Privacy**, and **App Review** for `com.stevenhay.whiskersandwings` (`0.4.0`).
+Everything needed to fill out **App Store Connect**, **TestFlight**, **App Privacy**, and **App Review** for `com.stevenhay.whiskersandwings` (`0.4.1`).
 
 ---
 
@@ -21,7 +21,7 @@ Everything needed to fill out **App Store Connect**, **TestFlight**, **App Priva
 
 ---
 
-## 2. Version Listing (iOS App → 0.4.0)
+## 2. Version Listing (iOS App → 0.4.1)
 
 ### Promotional Text (`144 / 170` chars)
 ```text
@@ -74,14 +74,12 @@ cozy,puzzle,pop,arcade,offline,animal,sanctuary,bird,cat,panda,nature,daily,rela
 
 ### What's New in This Version (Release Notes)
 ```text
-What's New in Whiskers & Wings 0.4.0:
+Whiskers & Wings 0.4.1 brings UI, touch-target, and accessibility polish:
 
-• 4-Slot Offline Booster Dock: Drop 20 bubbles to charge a 2-ring Bomb, bridge colors with Rainbow wildcards, sweep rows with Row Lightning, chain 7 popping shots for a piercing Column Beam, or win 3 stages in a row to start your next stage with a wide Super Beam.
-• 12 Special Blocks & Obstacles: Master Frosted Ice, Stone blockers, Wood crates, Clouds, Chameleon tiles, Ghosts, Duo shells, Paint splashes, Black Holes, and Move Modifiers.
-• 2-Bounce Aim & Orbit-Swap Launcher: Live 2-bounce trajectory preview with cluster/blast/beam indicators, tap-to-swap curved orbit animation, reload glide, and shot counter inside the launcher ring.
-• 30 Curated Stages + Seamless Infinite Chapters (Stage 31+): Tall 18–24 row scrolling boards with smooth upward panning, Firefly Lantern rescues, calm Zen shot-limit puzzles, and clear-top-row challenges.
-• 32-Voice Procedural Audio & Haptics: Real-time synthesized sound effects (including ascending pop chimes, obstacle/booster cues, and species calls) plus tactile haptics and ambient sanctuary pads.
-• Accessibility & Polish: Refined narrow-iPhone controls, high-contrast basket labels, upgraded VoiceOver booster/scroll summaries, and non-color emblems across all special blocks.
+• Fixed decorative backdrop overlap on Home and My Sanctuary so Settings and companion cards always respond cleanly to taps.
+• Improved 44pt tap targets across buttons, overlays, and specimen cards.
+• Refined the armed booster Cancel control layout on narrower iPhone screens and fixed an alert presentation warning.
+• Polished VoiceOver labels, decorative artwork hints, Reduce Motion booster transitions, and Dynamic Type layout resilience.
 ```
 
 ---
@@ -107,10 +105,10 @@ What's New in Whiskers & Wings 0.4.0:
 - **Attachment:** Physical-device screen recording (`.mp4`/`.mov`, under 500 MB) captured on a real iOS device starting from Home Screen launch.
 - **Notes for App Review:**
 ```text
-Updated submission to version 0.4.0 (Build 2) and added all requested details below and to App Review Information Notes.
+Maintenance update 0.4.1 (Build 4) fixing touch-target backdrop overlap on Home/My Sanctuary, 44pt button targets, narrow-screen booster Cancel pill sizing, a SwiftUI alert presentation warning, and VoiceOver/Dynamic Type accessibility polish. No new permissions, SDKs, network calls, accounts, or In-App Purchases. For quick review of all stages, companions, and Field Guide entries, enable 'Unlock All Stages' in Settings.
 
 1. Physical-Device Screen Recording:
-Attached (captured on a physical iOS device running the latest iOS). The video starts from the Home Screen launching Whiskers & Wings and walks through playing a stage (aiming, popping bubbles, basket drops, and using a booster).
+Attached to the initial 0.4.0 submission (captured on a physical iOS device running the latest iOS). The video starts from the Home Screen launching Whiskers & Wings and walks through playing a stage (aiming, popping bubbles, basket drops, and using a booster).
 - Account registration, login, and deletion: Not applicable (the app has no accounts or login).
 - User-generated content: Not applicable (the app has no user-generated content, messaging, or social features).
 - Paid content / features: Not applicable (all features are included offline with no paywalls or In-App Purchases).
@@ -143,14 +141,13 @@ None. The app has no In-App Purchases and no subscriptions.
 Whiskers & Wings is an offline watercolor animal-sanctuary bubble shooter with 30 curated stages + seamless Infinite Chapters (Stage 31+), 18 collectible companions, an illustrated 84-fact naturalist Field Guide, Daily Challenge, and Endless Arcade.
 ```
 
-### What to Test (v0.4.0 Build 2)
+### What to Test (v0.4.1 Build 4)
 ```text
-Thanks for testing Whiskers & Wings 0.4.0 (Build 2)!
-• 4-slot offline Booster Dock: drop 20 bubbles to charge the 2-ring Bomb, try Rainbow and Row Lightning, chain 7 popping shots for the piercing Column Beam (with Cancel), and win 3 stages in a row to unlock the wider Super Beam.
-• 12 special blocks: encounter Frosted Ice, Stone blockers, Wood crates, Clouds, Chameleon tiles, Ghosts, Duo shells, Paint splashes, Black Holes, and Move Modifiers.
-• 2-bounce aim & orbit-swap launcher: test bank-shot trajectory previews, tapping the launcher ring to swap bubbles, reload glide, and the centered shot counter.
-• Tall scrolling stages & Infinite Chapters: clear lower clusters to scroll smoothly upward through 18–24 row boards, and continue seamlessly from Stage 30 into Infinite Chapters (Stage 31+).
-• 32-voice procedural audio & haptics: audition ascending pop chimes, obstacle/booster cues, species calls in My Sanctuary, ambient sanctuary pads, and the Field Guide.
+Thanks for testing Whiskers & Wings 0.4.1 (Build 4)!
+• Home & My Sanctuary tap targets: verify Settings on Home and every companion card in My Sanctuary respond cleanly to taps.
+• Booster Dock & Cancel pill: arm boosters (including Row Lightning and Column Beam) on narrower iPhones and confirm the Cancel pill fits cleanly without overlapping the launcher or baskets.
+• Alert & accessibility polish: verify Replace Saved Run?, Restart, and Reset alerts dismiss cleanly, VoiceOver skips decorative artwork, Reduce Motion calms booster transitions, and Dynamic Type cards stay legible.
+• Regression spot-check: 2-bounce aim, orbit swap, 12 special blocks, Infinite Chapters (Stage 31+), procedural audio, and haptics.
 ```
 
 ### Inviting Family / Beta Testers

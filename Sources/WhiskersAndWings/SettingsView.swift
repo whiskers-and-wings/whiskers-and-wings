@@ -233,7 +233,7 @@ struct SettingsView: View {
     private var appVersionNumber: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let trimmed = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "0.4.0" : trimmed
+        return trimmed.isEmpty ? "0.4.1" : trimmed
     }
 
     private var appVersionLabel: String {
