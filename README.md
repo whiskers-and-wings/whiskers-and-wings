@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/us/app/whiskers-wings/id6843560940">App Store ($0.99)</a> &nbsp;·&nbsp;
   <a href="https://whiskers-and-wings.github.io/">Website</a> &nbsp;·&nbsp;
   <a href="https://whiskers-and-wings.github.io/support.html">Support</a> &nbsp;·&nbsp;
   <a href="https://whiskers-and-wings.github.io/privacy.html">Privacy</a> &nbsp;·&nbsp;
@@ -38,17 +39,17 @@
 
 | Sanctuary | Companion | Stages | Habitat & Mechanics |
 | :--- | :--- | :--- | :--- |
-| **Red Panda Grove** | **Rusty** (*Ailurus fulgens*) | Stages 1–10 | Misty bamboo arcs, direct matches, 1-wall bank shots, and hanging drops |
-| **Sunlit Cat Loft** | **Mochi** (*Felis catus*) | Stages 11–20 | Sunlit conservatory beams, Stone blockers, Frosted Ice, Lightning rows, Rainbow & Bomb bubbles |
-| **Songbird Canopy** | **Pip** (*Sialia sialis*) | Stages 21–30 | Cherry-blossom boughs, Stone vaults, Chameleon color-shifting tiles, and tight bank corridors |
+| **Red Panda Grove** | **Rusty** (*Ailurus fulgens*) | Stages 1–10 | Misty bamboo arcs, 2-bounce bank shots, Wood crates, Clouds, and hanging drops |
+| **Sunlit Cat Loft** | **Mochi** (*Felis catus*) | Stages 11–20 | Conservatory beams, Stone blockers, Frosted Ice, Duo shells, Paint splashes, Row Lightning, Rainbow & Bomb |
+| **Songbird Canopy** | **Pip** (*Sialia sialis*) | Stages 21–30 | Blossom boughs, Chameleon tiles, Ghosts, Black Holes, Move Modifiers, and tight bank corridors |
 
 ## Highlights
 
-- **30 Handcrafted Tall Scrolling Stages + Daily & Endless Modes:** Crisp 11×15 visible alternating hex viewport over 18–24 row tall scrolling stages (20-row Daily Challenge, 8-row Endless start) with 1-wall-bounce aim guide, bubble-charged piercing Column Beam (with Cancel), 3-win-streak Super Beam, lively bouncing drops into five foraging baskets (`50 · 100 · 250 · 100 · 50`), Firefly Lantern rescues, and calm Zen shot-limit puzzles.
-- **My Sanctuary & 84-Fact Naturalist Field Guide:** Welcome 18 collectible wildlife companions via skill milestones and unlock 84 verified naturalist notes (30 stage notes + 54 species cards) with scientific binomials.
-- **Real-Time-Safe Procedural Audio:** Pure C11 synthesizer (`Sources/WhiskersAudioDSP`) generating 18 sound effects (including Beam, Super Beam, Beam Ready, and species vocalizations) plus an optional whisper-soft world-tuned Ambient Sanctuary Pad with zero bundled audio files and lock-free atomic rendering.
-- **Inclusive Apple Accessibility:** VoiceOver adjustable aiming, armed-beam & hidden-row summaries, automatic Reduce Motion, Differentiate Without Color (botanical bubble emblems including Chameleon upcoming-color pips), Increase Contrast outlines, Dynamic Type resilience up to `.accessibility3`, 44×44pt hit targets, and full macOS keyboard play (`←`/`→`, `Shift+←`/`→` 1° fine aim, `↑`/`Return`, `Space`, `B`/`S`/`F` beams, `C`/`Esc` cancel/pause, `P`, `R`).
-- **Private & Offline:** Zero accounts, zero analytics, zero ads, and zero network requests.
+- **30 Curated Tall Scrolling Stages + Seamless Infinite Chapters (`Stage 31+`), Daily & Endless Modes:** Crisp 11×15 visible alternating hex viewport over 18–24 row tall scrolling stages (20-row Daily Challenge, 8-row Endless start) with 2-bounce aim guide, launcher-ring tap orbit swap, 4-slot offline Booster Dock (20-drop 2-ring Bomb, Rainbow wildcard, Row Lightning, 7-combo piercing Column Beam with Cancel, and 3-win-streak Super Beam), 12 special blocks, five foraging baskets (`50 · 100 · 250 · 100 · 50`), Firefly Lantern rescues, Zen shot-limit, and Clear Top Row objectives.
+- **My Sanctuary & 84-Fact Naturalist Field Guide:** Welcome 18 collectible wildlife companions via skill milestones (with optional gentle traits) and unlock 84 verified naturalist notes (30 stage notes + 54 species cards) with scientific binomials.
+- **Real-Time-Safe Procedural Audio:** Pure C11 32-voice synthesizer (`Sources/WhiskersAudioDSP`) generating 28 sound cues (including ascending pop chimes, obstacle/booster effects, and species vocalizations) plus an optional whisper-soft world-tuned Ambient Sanctuary Pad with zero bundled audio files and lock-free atomic rendering.
+- **Inclusive Apple Accessibility:** VoiceOver adjustable aiming, armed-booster & hidden-row summaries, automatic Reduce Motion, Differentiate Without Color (naturalist emblems across all colors and special blocks), Increase Contrast outlines, Dynamic Type resilience, 44×44pt hit targets, and full macOS keyboard play (`←`/`→`, `Shift+←`/`→` 1° fine aim, `↑`/`Return`, `Space`, `1`–`4` Booster Dock, `B`/`S`/`F` beams, `C`/`Esc` cancel/pause, `P`, `R`).
+- **$0.99 One-Time, Private & Offline:** Available on the [App Store](https://apps.apple.com/us/app/whiskers-wings/id6843560940) for iPhone and iPad — zero accounts, zero analytics, zero ads, zero subscriptions, and zero network requests.
 
 ---
 
